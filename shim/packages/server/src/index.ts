@@ -35,6 +35,7 @@ export async function startServer(configPath: string): Promise<void> {
 
   const state: AppState = {
     config,
+    configPath,
     client,
     asSigner,
     clientSigner,

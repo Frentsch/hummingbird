@@ -11,7 +11,6 @@ import { deriveObjectID } from '@mysten/sui/utils';
 import { bcs } from '@mysten/sui/bcs';
 
 function extractAuthority(ctx: HandlerContext): string {
-  ctx.requestHeader.forEach((v,k,h) => console.log(k));
   // HTTP/2 uses :authority; HTTP/1.1 uses Host.
   return ctx.requestHeader.get('authority') ?? ctx.requestHeader.get('host') ?? '';
 }
@@ -23,13 +22,13 @@ export function createRegistrationServiceImpl(
     return {
       createChallenge() {
         throw new ConnectError(
-          'auth-server not configured (set authServer.url in shim.toml)',
+          'auth-server not configured (set market.authServerUrl in shim.toml)',
           Code.Unimplemented,
         );
       },
       registerAS() {
         throw new ConnectError(
-          'auth-server not configured (set authServer.url in shim.toml)',
+          'auth-server not configured (set market.authServerUrl in shim.toml)',
           Code.Unimplemented,
         );
       },
@@ -51,7 +50,7 @@ export function createRegistrationServiceImpl(
           value: result.value,
         });
       }catch (error){
-        throw new ConnectError(`Failed to reach Auth Server ${error}. Make sure to start the auth server`, Code.Unavailable)
+        throw authServerError(error);
       }
     },
 
@@ -62,21 +61,25 @@ export function createRegistrationServiceImpl(
       }
 
       try{
-        const result = await authServerClient.registerAS(
-          new ShimRegisterASRequest({
-            id: req.id,
-            signedChallenge: sm,
-            authority: extractAuthority(ctx),
-          }),
-        );
+        let result;
+        try {
+          result = await authServerClient.registerAS(
+            new ShimRegisterASRequest({
+              id: req.id,
+              signedChallenge: sm,
+              authority: extractAuthority(ctx),
+            }),
+          );
+        } catch (error) {
+          throw authServerError(error);
+        }
 
         const asAuthCapId = result.authCapId;
         if(asAuthCapId != ""){
           state.config.as.asAuthCapId = asAuthCapId;
-          state.config.as.asAuthCapId = asAuthCapId;
           state.config.as.isdAsId = u64ToIsdAsId(result.isdAsId);
           state.config.as.asRegistryId = deriveObjectID(state.config.sui.globalRegistryId!, 'u64',  bcs.U64.serialize(result.isdAsId).toBytes());
-          await saveConfig(state.config);
+          await saveConfig(state.config, state.configPath);
         }
         
         //create seller auth token if not exists
@@ -95,13 +98,25 @@ export function createRegistrationServiceImpl(
           );
           const sellerAuthTokenId = extractCreatedObjectId(sellerResult, sellerAuthTokenType);
           state.config.as.sellerAuthTokenId = sellerAuthTokenId;
-          await saveConfig(state.config);
+          await saveConfig(state.config, state.configPath);
         }
               
         return new RegisterASResponse({ jwtPublisher: 'dummy-token', jwtRedemption: 'dummy-token' });
       }catch(error) {
-        throw new ConnectError(`Failed to reach Auth Server ${error}. Make sure to start the auth server`, Code.Unavailable)
+        if (error instanceof ConnectError) throw error;
+        throw new ConnectError(`AS registration failed: ${error}`, Code.Internal);
       }
     },
   };
+}
+
+// An auth-server that cannot be reached is reported as Unavailable; errors the
+// auth-server itself returns (bad signature, failed on-chain registration, ...)
+// keep their code and message.
+function authServerError(error: unknown): ConnectError {
+  const err = ConnectError.from(error);
+  if (err.code === Code.Unavailable || err.code === Code.Unknown) {
+    return new ConnectError(`Failed to reach the auth server: ${err.rawMessage}. Make sure it is running`, Code.Unavailable);
+  }
+  return new ConnectError(`auth-server: ${err.rawMessage}`, err.code);
 }

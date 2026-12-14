@@ -11,6 +11,8 @@ export interface PendingRedemption {
 
 export interface AppState {
   config: Config;
+  /** Path the config was loaded from; registration writes new object IDs back to it. */
+  configPath: string;
   client: SuiGraphQLClient;
   asSigner: Keypair;
   clientSigner: Keypair;
