@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"fmt"
+	"log"
 
 	"connectrpc.com/connect"
 	cppb "github.com/scionproto/scion/hummingbird/auth-server/gen/control_plane/v1"
@@ -117,7 +118,6 @@ func (h *Handler) RegisterAS(
 			fmt.Errorf("no trusted certificate for subject key ID %x (ISD-AS %d)",
 				keyID.SubjectKeyId, keyID.IsdAs))
 	}
-	fmt.Println(cert);
 	ecdsaPub, ok := cert.PublicKey.(*ecdsa.PublicKey)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal,
@@ -150,7 +150,7 @@ func (h *Handler) RegisterAS(
 		return nil, connect.NewError(connect.CodeInternal,
 			fmt.Errorf("on-chain registration failed: %w", err))
 	}
-	fmt.Println("New AsAuthCap created at ", asAuthCapID);
+	log.Printf("registered ISD-AS %d: new AsAuthCap %s", entry.IsdAsID, asAuthCapID)
 
 	return connect.NewResponse(&v1.ShimRegisterASResponse{AuthCapId: asAuthCapID, IsdAsId: entry.IsdAsID}), nil
 }
