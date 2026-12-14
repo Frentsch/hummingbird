@@ -14,6 +14,7 @@ import (
 	"github.com/block-vision/sui-go-sdk/transaction"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -25,11 +26,17 @@ type Client struct {
 }
 
 // NewClient creates a client for the Sui gRPC endpoint at target (host:port,
-// e.g. "fullnode.testnet.sui.io:443"). The connection is established lazily
-// on first use.
+// e.g. "fullnode.testnet.sui.io:443"), using TLS. A target of the form
+// "http://host:port" (e.g. "http://127.0.0.1:9000" for a local network) uses
+// plaintext gRPC instead. The connection is established lazily on first use.
 func NewClient(target string, kp *Keypair, gasBudget uint64) *Client {
+	creds := credentials.NewTLS(nil)
+	if strings.HasPrefix(target, "http://") {
+		target = strings.TrimPrefix(target, "http://")
+		creds = insecure.NewCredentials()
+	}
 	grpcClient := grpcconn.NewSuiGrpcClient(target, grpcconn.WithDialOptions(
-		grpc.WithTransportCredentials(credentials.NewTLS(nil)),
+		grpc.WithTransportCredentials(creds),
 	))
 	return &Client{
 		grpc:      grpcClient,
