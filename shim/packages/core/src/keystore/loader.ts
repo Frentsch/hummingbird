@@ -6,12 +6,13 @@ import { encodeSuiPrivateKey, decodeSuiPrivateKey } from '@mysten/sui/cryptograp
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1Keypair } from '@mysten/sui/keypairs/secp256r1';
+import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 import type { Keypair } from '@mysten/sui/cryptography';
 import { KeystoreError } from '../errors.js';
 
 const DEFAULT_KEYSTORE_PATH = join(homedir(), '.sui', 'sui_config', 'sui.keystore');
 
-type Scheme = 'ED25519' | 'Secp256k1' | 'Secp256r1';
+type Scheme = 'ED25519' | 'Secp256k1' | 'Secp256r1' | 'MLDSA65';
 
 function schemeFromFlag(flag: number): Scheme {
   switch (flag) {
@@ -21,6 +22,9 @@ function schemeFromFlag(flag: number): Scheme {
       return 'Secp256k1';
     case 0x02:
       return 'Secp256r1';
+    case 0x07:
+      // Post-quantum ML-DSA-65; the Sui CLI can create these (`sui client new-address mldsa65`).
+      return 'MLDSA65';
     default:
       throw new KeystoreError(`Unknown key scheme flag: 0x${flag.toString(16)}`);
   }
@@ -34,6 +38,8 @@ function keypairFor(scheme: Scheme, secretKey: Uint8Array): Keypair {
       return Secp256k1Keypair.fromSecretKey(secretKey);
     case 'Secp256r1':
       return Secp256r1Keypair.fromSecretKey(secretKey);
+    case 'MLDSA65':
+      return MLDSA65Keypair.fromSecretKey(secretKey);
   }
 }
 
