@@ -1051,6 +1051,14 @@ export class SearchAssetsResponse extends Message<SearchAssetsResponse> {
    */
   assets: SearchAsset[] = [];
 
+  /**
+   * Whether the page after this one contains more assets. A client that gets false
+   * already has all results and must not request another page.
+   *
+   * @generated from field: bool has_more = 2;
+   */
+  hasMore = false;
+
   constructor(data?: PartialMessage<SearchAssetsResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1060,6 +1068,7 @@ export class SearchAssetsResponse extends Message<SearchAssetsResponse> {
   static readonly typeName = "proto.hummingbird.v1.SearchAssetsResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "assets", kind: "message", T: SearchAsset, repeated: true },
+    { no: 2, name: "has_more", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SearchAssetsResponse {

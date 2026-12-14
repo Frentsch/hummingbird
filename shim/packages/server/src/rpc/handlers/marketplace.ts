@@ -130,7 +130,7 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
         expTime: asset.stopsAt.seconds,
         routerOnly: false,
         timeGranularity: BigInt(asset.timeGranularity),
-        timeMinDuration: BigInt(asset.timeGranularity),
+        timeMinDuration: BigInt(asset.timeMinDuration),
         timeMaxDuration: BigInt(asset.timeMaxDuration),
         minBandwidth: asset.bandwidthMin,
         maxBandwidth: asset.bandwidthMax,
@@ -255,7 +255,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       var assets: SearchAsset[];
       if (_req.owned) {
         const result = await state.client.listOwnedObjects({
-          owner: state.asSigner.getPublicKey().toSuiAddress(),
+          owner: state.clientSigner.getPublicKey().toSuiAddress(),
           type: getObjectType(state.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
           include: { json: true },
         });
@@ -325,8 +325,11 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       }
 
       const pageSize = _req.maxReturnedAssets ?? 10;
-      
-        return new SearchAssetsResponse({assets: assets.slice(_req.page * pageSize, (_req.page + 1) * pageSize)})
+      const end = (_req.page + 1) * pageSize;
+      return new SearchAssetsResponse({
+        assets: assets.slice(_req.page * pageSize, end),
+        hasMore: assets.length > end,
+      });
     },
 
     async buyAssets(req, _ctx) {
@@ -552,7 +555,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
     },
 
     async combineAssets(req, _ctx) {
-      if (req.assetIds.length <= 2) {
+      if (req.assetIds.length < 2) {
         throw new ConnectError("must specify at least 2 assets to combine")
       }
       const mergeAssetId = bytesToSuiHex(req.assetIds[0]!);
