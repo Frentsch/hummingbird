@@ -23,6 +23,7 @@ import {
 import { Timestamp } from '@bufbuild/protobuf';
 import { Transaction } from '@mysten/sui/transactions';
 import { SimulationError } from '@mysten/sui/client';
+import { normalizeStructTag, SUI_TYPE_ARG } from '@mysten/sui/utils';
 import {
   buildCreateListing,
   addBuyAndTake,
@@ -407,11 +408,24 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
 
         const result = await executeTransaction(state.client, state.clientSigner, tx);
 
-        const balanceChange = result.balanceChanges?.find(c => c.address === state.clientSigner.toSuiAddress() && c.coinType === state.config.market.coinType);
-        var cost = BigInt(-Number(balanceChange?.amount ?? 0));
-        // the returned cost must fit an unsigned integer, but in some cases the storage rebate is higher than the transaction cost leading to a gain (negative cost). 
-        // In practice this should never happpen assuming assets prices are set properly, but when testing with small values this might happen 
-        cost = cost<0n?0n:cost; 
+        // cost is the price paid for the assets, in the market's coin and base unit (the unit
+        // max_price and listing prices use). Gas is not part of it: it is always paid in SUI,
+        // which need not be the market's coin. When the market's coin is SUI, the buyer's
+        // balance change includes the gas, so add it back.
+        const buyer = state.clientSigner.toSuiAddress();
+        const marketCoin = normalizeStructTag(state.config.market.coinType);
+        const balanceChange = result.balanceChanges
+          .filter(c => c.address === buyer && normalizeStructTag(c.coinType) === marketCoin)
+          .reduce((sum, c) => sum + BigInt(c.amount), 0n);
+        let cost = -balanceChange;
+        if (marketCoin === normalizeStructTag(SUI_TYPE_ARG)) {
+          const gas = result.effects.gasUsed;
+          cost -= BigInt(gas.computationCost) + BigInt(gas.storageCost) - BigInt(gas.storageRebate);
+        }
+        if (cost < 0n) {
+          console.warn(`computed a negative purchase cost (${cost}); reporting 0`);
+          cost = 0n;
+        }
         
         const boughtIds = result.effects.changedObjects
           .filter(obj => result.objectTypes[obj.objectId]?.includes("hummingbird_asset::HummingbirdAsset"))
