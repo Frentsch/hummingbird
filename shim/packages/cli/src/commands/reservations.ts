@@ -12,7 +12,7 @@ export function createReservationsCommand(): Command {
       .option('--ia <n>', 'Filter by ISD-AS id (u64)', BigInt)
       .option('--ingress-id <n>', 'Filter by ingress interface id', parseInt)
       .option('--egress-id <n>', 'Filter by egress interface id', parseInt)
-      .option('--bw <n>', 'Filter by bandwidth (u64)', BigInt)
+      .option('--bw <n>', 'Filter by bandwidth (kbps)', parseInt)
       .option('--starts-at <ISO>', 'Filter by starts_at (exact match, ISO 8601)')
       .option('--stops-at <ISO>', 'Filter by stops_at (exact match, ISO 8601)')
       .action(async (opts: {
@@ -20,12 +20,12 @@ export function createReservationsCommand(): Command {
         ia?: bigint;
         ingressId?: number;
         egressId?: number;
-        bw?: bigint;
+        bw?: number;
         startsAt?: string;
         stopsAt?: string;
       }) => {
         const config = await loadConfig(opts.config);
-        const db = openDB(config.db.path);
+        const db = openDB(config.market.dbPath);
 
         const filter: ReservationFilter = {};
         if (opts.ia        !== undefined) filter.ia        = opts.ia;
@@ -43,7 +43,7 @@ export function createReservationsCommand(): Command {
           return;
         }
 
-        const COL = { key: 6, resId: 20, ia: 20, ingress: 10, egress: 10, bw: 14, startsAt: 24, stopsAt: 24, ak: 20 };
+        const COL = { key: 6, resId: 20, ia: 20, ingress: 10, egress: 10, bw: 14, enc: 10, startsAt: 24, stopsAt: 24, ak: 20 };
         const header = [
           'Key'.padEnd(COL.key),
           'Res ID'.padEnd(COL.resId),
@@ -51,6 +51,7 @@ export function createReservationsCommand(): Command {
           'Ingress'.padEnd(COL.ingress),
           'Egress'.padEnd(COL.egress),
           'BW (kbps)'.padEnd(COL.bw),
+          'Encoding'.padEnd(COL.enc),
           'Starts At'.padEnd(COL.startsAt),
           'Stops At'.padEnd(COL.stopsAt),
           'AK',
@@ -68,9 +69,10 @@ export function createReservationsCommand(): Command {
             String(r.ingressId).padEnd(COL.ingress),
             String(r.egressId).padEnd(COL.egress),
             String(r.bw).padEnd(COL.bw),
+            String(r.bwEncoding).padEnd(COL.enc),
             new Date(Number(r.startsAt) * 1000).toISOString().padEnd(COL.startsAt),
             new Date(Number(r.stopsAt) * 1000).toISOString().padEnd(COL.stopsAt),
-            r.ak,
+            Buffer.from(r.ak).toString('hex'),
           ].join(' | '));
         }
         console.log(separator);

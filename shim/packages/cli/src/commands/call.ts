@@ -8,7 +8,6 @@ import {
   buildDeliverReservation,
   buildDelistAndTake,
   DEFAULT_COIN_TYPE,
-  loadKeypairs,
   extractCreatedObjectId,
   getObjectType,
   saveConfig,
@@ -18,14 +17,16 @@ import {
   openDB,
   insertReservation,
   getObjectFields,
+  getHummingbirdAsset,
   isdAsIdToU64,
+  deriveRegistryId,
+  deriveIfIdFromAS,
+  loadOrCreateEncryptionKeypair,
+  openSealed,
 } from '@sui-shim/core';
 import type { SuiClientTypes } from '@mysten/sui/client';
-import { deriveObjectID, isValidSuiObjectId } from '@mysten/sui/utils';
-import { bcs } from '@mysten/sui/bcs';
 import { makeCtx, runTx } from '../ctx.js';
 import { getDefaultAddress } from './keys.js';
-import { assert } from 'console';
 
 function configOpt(cmd: Command): Command {
   return cmd.option('-c, --config <path>', 'Path to shim.toml config file', 'shim.toml');
@@ -37,7 +38,7 @@ function coinTypeOpt(cmd: Command): Command {
 
 function resolve(cliVal: string | undefined, configVal: string | undefined, flag: string): string {
   const v = cliVal ?? configVal;
-  if (!v) throw new Error(`--${flag} is required (or set package.${flag.replace(/-/g, '')} in shim.toml)`);
+  if (!v) throw new Error(`--${flag} is required (or set it in shim.toml)`);
   return v;
 }
 
@@ -61,8 +62,8 @@ export function makeCallCommand(): Command {
     ).action(async (opts: { config: string; paymentAddress: string; setActive: boolean}) => {
       const ctx = await makeCtx(opts.config);
       const addr = opts.paymentAddress ?? getDefaultAddress(ctx);
-      const result = await runTx(ctx, buildRegisterSeller({ packageId: ctx.config.package.id, paymentAddress: addr}));
-      const sellerToken = extractCreatedObjectId(result, getObjectType(ctx.config.package.id,"marketplace","SellerAuthToken"));
+      const result = await runTx(ctx, buildRegisterSeller({ packageId: ctx.config.sui.packageId, paymentAddress: addr}));
+      const sellerToken = extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId,"marketplace","SellerAuthToken"));
       console.log(`Created Seller Token at ${sellerToken} for Address ${addr}`);
 
       if(opts.setActive){
@@ -92,14 +93,14 @@ export function makeCallCommand(): Command {
         const result = await runTx(
           ctx,
           buildCreateInterface({
-            packageId: ctx.config.package.id,
+            packageId: ctx.config.sui.packageId,
             asRegistryId,
             asAuthCapId,
             interfaceId: opts.interfaceId,
           }),
         );
 
-        const interfaceObjId = extractCreatedObjectId(result, getObjectType(ctx.config.package.id, "registry","Interface"));
+        const interfaceObjId = extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId, "registry","Interface"));
         console.log(`Created new Interface for ${ctx.config.as.isdAsId} at ${interfaceObjId}`);
 
         if(opts.save){
@@ -125,7 +126,9 @@ export function makeCallCommand(): Command {
           .requiredOption('--exp-time <s>', 'Expiry epoch seconds (u64)', parseInt)
           .requiredOption('--time-granularity <n>', 'Minimum time slice in seconds (u64)', parseInt)
           .option('--time-min-duration <n>', 'Minimum purchasable duration in seconds (u64, defaults to --time-granularity)', parseInt)
-          .requiredOption('--min-bandwidth <n>', 'Minimum bandwidth slice (u64)', parseInt)
+          .option('--time-max-duration <n>', 'Maximum purchasable duration in seconds (u64, defaults to the whole validity)', parseInt)
+          .requiredOption('--min-bandwidth <n>', 'Minimum bandwidth slice in kb/s (u32)', parseInt)
+          .option('--max-bandwidth <n>', 'Maximum bandwidth slice in kb/s (u32, defaults to --bandwidth)', parseInt)
           .requiredOption('--price <n>', 'Price in coin base units per unit bandwidth per time (u64)', parseInt),
       ),
     ).action(
@@ -140,58 +143,57 @@ export function makeCallCommand(): Command {
         expTime: number;
         timeGranularity: number;
         timeMinDuration?: number;
+        timeMaxDuration?: number;
         minBandwidth: number;
+        maxBandwidth?: number;
         price: number;
         coinType: string;
       }) => {
         const ctx = await makeCtx(opts.config);
         const asAuthCapId = resolve(opts.asAuthCapId, ctx.config.as?.asAuthCapId, 'as-auth-cap-id');
         const sellerAuthTokenId = resolve(opts.sellerAuthTokenId, ctx.config.as?.sellerAuthTokenId, 'seller-auth-token-id');
-        if(!(opts.ingressId || opts.egressId || (ctx.config.as && ctx.config.as.interfaces && ctx.config.as.interfaces.length>0))){
-          console.log("Must specify one of ingress-id, egress-id or set ingressObjectId in config");
+        const asRegistryId = resolve(undefined, ctx.config.as.asRegistryId, 'as-registry-id');
+        const ifId = opts.ingressId ?? opts.egressId;
+        const interfaceObjectId = ifId !== undefined
+          ? deriveIfIdFromAS(asRegistryId, ifId)
+          : ctx.config.as.interfaces?.[0];
+        if (!interfaceObjectId) {
+          console.log("Must specify one of --ingress-id, --egress-id or set as.interfaces in config");
           return;
         }
-        const ingressObjectId = opts.ingressId ? deriveObjectID(ctx.config.as.asRegistryId!, 'u16', bcs.U32.serialize(opts.ingressId).toBytes()) : undefined;
-        const egressObjectId = opts.egressId ? deriveObjectID(ctx.config.as.asRegistryId!, 'u16', bcs.U32.serialize(opts.egressId).toBytes()) : undefined;
-        
-        const defaultInterfaceObjectId = ctx.config.as?.interfaces ? ctx.config.as.interfaces[0] : undefined;
-        const interfaceObjectId = ingressObjectId ?? (egressObjectId ?? defaultInterfaceObjectId);
-        console.log(ingressObjectId);
-        console.log(egressObjectId);
-        console.log(interfaceObjectId);
-        assert(interfaceObjectId, "No valid interface found");
-        // Fetch interface object to get isd_as_id and interface_id.
+        // Fetch interface object to get isd_as_id.
         const interfaceObj = await ctx.client.getObject({
-          objectId: interfaceObjectId!,
+          objectId: interfaceObjectId,
           include: { json: true },
         });
         const interfaceFields = getObjectFields(interfaceObj);
         const isdAsId = BigInt(interfaceFields.isd_as_id as string);
-        const interfaceId = interfaceFields.interface_id as number;
 
         const result = await runTx(
           ctx,
-          buildCreateListing({
-            packageId: ctx.config.package.id,
-            interfaceObjectId: interfaceObjectId!,
+          buildCreateListing(undefined, {
+            packageId: ctx.config.sui.packageId,
+            interfaceObjectId,
             ingressId: opts.ingressId,
             egressId: opts.egressId,
             asAuthCapId,
             sellerAuthTokenId,
             isdAsId,
-            bandwidth: BigInt(opts.bandwidth),
+            bandwidth: opts.bandwidth,
             startTime: BigInt(opts.startTime),
             expTime: BigInt(opts.expTime),
+            routerOnly: false,
             timeGranularity: BigInt(opts.timeGranularity),
             timeMinDuration: BigInt(opts.timeMinDuration ?? opts.timeGranularity),
-            minBandwidth: BigInt(opts.minBandwidth),
+            timeMaxDuration: BigInt(opts.timeMaxDuration ?? opts.expTime - opts.startTime),
+            minBandwidth: opts.minBandwidth,
+            maxBandwidth: opts.maxBandwidth ?? opts.bandwidth,
             price: BigInt(opts.price),
             issuer: ctx.signer.getPublicKey().toSuiAddress(),
             coinType: opts.coinType,
           }),
         );
-        console.log(result);
-        console.log(`Successfully published listing at ${extractCreatedObjectId(result, getObjectType(ctx.config.package.id, "marketplace", `AssetListing<${opts.coinType.toString()}>`))}`)
+        console.log(`Successfully published listing at ${extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId, "marketplace", `AssetListing<${opts.coinType.toString()}>`))}`)
       },
     ),
   );
@@ -212,7 +214,6 @@ export function makeCallCommand(): Command {
     ).action(
       async (opts: {
         config: string;
-        interfaceObjectId: string;
         listingId: string;
         startTime: number;
         expTime: number;
@@ -228,17 +229,18 @@ export function makeCallCommand(): Command {
         const result = await runTx(
           ctx,
           buildBuyAndTake({
-            packageId: ctx.config.package.id,
+            packageId: ctx.config.sui.packageId,
             interfaceObjectId: interfaceObjectId,
             listingId: opts.listingId,
             startTime: BigInt(opts.startTime),
             expTime: BigInt(opts.expTime),
-            bandwidth: BigInt(opts.bandwidth),
+            bandwidth: opts.bandwidth,
             maxPrice: BigInt(opts.maxPrice),
             coinType: opts.coinType,
           }),
+          ctx.clientSigner,
         );
-        console.log(`Purchased asset ${extractCreatedObjectId(result,getObjectType(ctx.config.package.id,"hummingbird_asset","HummingbirdAsset"))}`);
+        console.log(`Purchased asset ${extractCreatedObjectId(result,getObjectType(ctx.config.sui.packageId,"hummingbird_asset","HummingbirdAsset"))}`);
       },
     ),
   );
@@ -247,69 +249,67 @@ export function makeCallCommand(): Command {
   call.addCommand(
     configOpt(
       new Command('redeem')
-        .description('Redeem ingress + egress assets, wait for delivery, and store the reservation')
+        .description('Redeem ingress + egress assets with the buyer wallet, wait for delivery, and store the reservation')
         .requiredOption('--ingress-asset-id <id>', 'Ingress HummingbirdAsset object ID')
-        .requiredOption('--egress-asset-id <id>', 'Egress HummingbirdAsset object ID')
-        .requiredOption('--public-key <hex>', 'Public key bytes as hex (0x-prefixed or plain)'),
+        .requiredOption('--egress-asset-id <id>', 'Egress HummingbirdAsset object ID'),
     ).action(
-      async (opts: { config: string; ingressAssetId: string; egressAssetId: string; publicKey: string }) => {
+      async (opts: { config: string; ingressAssetId: string; egressAssetId: string }) => {
         const ctx = await makeCtx(opts.config);
+        const authKeypair = await loadOrCreateEncryptionKeypair(ctx.config.client.encryptionKeyPath);
 
-        const ingressObj = await ctx.client.getObject({ objectId: opts.ingressAssetId, include: { json: true } });
-        const ingressFields = getObjectFields(ingressObj);
-        const ia          = BigInt(ingressFields['isd_as_id'] as string);
-        const ingressIfId = ingressFields['interface_id'] as number;
-        const startsAt    = BigInt(ingressFields['start_time'] as string);
-        const stopsAt     = BigInt(ingressFields['exp_time']   as string);
+        const ingressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.ingressAssetId, include: { json: true } }));
+        const egressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.egressAssetId, include: { json: true } }));
+        if (ingressAsset.ifIngressId == null || egressAsset.ifEgressId == null) {
+          throw new Error('The ingress asset must have an ingress id and the egress asset an egress id');
+        }
 
-        const egressObj = await ctx.client.getObject({ objectId: opts.egressAssetId, include: { json: true } });
-        const egressFields = getObjectFields(egressObj);
-        const egressIfId  = egressFields['interface_id'] as number;
-
-        const result = await runTx(
-          ctx,
-          buildRedeem({
-            packageId: ctx.config.package.id,
-            ingressAssetId: opts.ingressAssetId,
-            egressAssetId: opts.egressAssetId,
-            publicKey: hexToBytes(opts.publicKey),
-          }),
+        const grpcClient = createSuiGrpcClient(ctx.config.sui.network, ctx.config.sui.grpcUrl);
+        const pending = new DeliveryListener(grpcClient).waitForDelivery(
+          authKeypair.publicKey,
+          ctx.config.sui.packageId,
+          ctx.config.client.timeoutSecs * 1000,
         );
+        let delivery;
+        try {
+          await pending.ready;
+          await runTx(
+            ctx,
+            buildRedeem({
+              packageId: ctx.config.sui.packageId,
+              ingressAssetId: opts.ingressAssetId,
+              egressAssetId: opts.egressAssetId,
+              publicKey: authKeypair.publicKey,
+            }),
+            ctx.clientSigner,
+          );
+          console.log('Waiting for AS to deliver reservation…');
+          delivery = await pending.delivery;
+        } catch (err) {
+          pending.cancel();
+          throw err;
+        }
 
-        const redeemRequestObjectId = extractCreatedObjectId(
-          result,
-          getObjectType(ctx.config.package.id, 'hummingbird_asset', 'RedeemRequest'),
-        );
-        console.log(`RedeemRequest created: ${redeemRequestObjectId}`);
-        console.log('Waiting for AS to deliver reservation…');
+        const ak = new Uint8Array(await openSealed(authKeypair, delivery.encryptedReservation));
 
-        const grpcClient = createSuiGrpcClient(ctx.config.network.name, ctx.config.network.grpcUrl);
-        const dl = new DeliveryListener(grpcClient);
-        const delivery = await dl.waitForDelivery(
-          redeemRequestObjectId,
-          ctx.config.package.id,
-          ctx.config.redemption.timeoutSecs * 1000,
-        );
-
-        const ak = new TextDecoder().decode(delivery.encryptedReservation);
-
-        const db = openReservationDb(ctx.config.db.path);
+        const db = openDB(ctx.config.market.dbPath);
         insertReservation(db, {
           resId:     delivery.resId,
-          ia,
-          ingressId: ingressIfId,
-          egressId:  egressIfId,
+          ia:        ingressAsset.isdAsId,
+          ingressId: ingressAsset.ifIngressId,
+          egressId:  egressAsset.ifEgressId,
           bw:        delivery.bwRounded,
-          startsAt,
-          stopsAt,
+          bwEncoding: delivery.bwDataplaneEncoding,
+          startsAt:  ingressAsset.startTime,
+          stopsAt:   ingressAsset.expTime,
           ak,
         });
         db.close();
 
         console.log(`✓ Reservation stored`);
-        console.log(`  res_id : ${delivery.resId}`);
-        console.log(`  bw     : ${delivery.bwRounded}`);
-        console.log(`  ak     : ${ak}`);
+        console.log(`  res_id   : ${delivery.resId}`);
+        console.log(`  bw       : ${delivery.bwRounded}`);
+        console.log(`  encoding : ${delivery.bwDataplaneEncoding}`);
+        console.log(`  ak       : ${Buffer.from(ak).toString('hex')}`);
       },
     ),
   );
@@ -325,17 +325,17 @@ export function makeCallCommand(): Command {
         .requiredOption('--bw-rounded <num>', 'Rounded BW')
         .requiredOption('--bw-dataplane-encoding <enc>', 'Dataplane representation'),
     ).action(
-      async (opts: { config: string; redeemRequestId: string; encryptedReservation: string; resId: bigint; bwRounded: bigint; bwDataplanEncoding: number; }) => {
+      async (opts: { config: string; redeemRequestId: string; encryptedReservation: string; resId: string; bwRounded: string; bwDataplaneEncoding: string; }) => {
         const ctx = await makeCtx(opts.config);
         await runTx(
           ctx,
           buildDeliverReservation({
-            packageId: ctx.config.package.id,
+            packageId: ctx.config.sui.packageId,
             redeemRequestId: opts.redeemRequestId,
             encryptedReservation: hexToBytes(opts.encryptedReservation),
-            resId: opts.resId,
-            bwRounded: opts.bwRounded,
-            bwDataplaneEncoding: opts.bwDataplanEncoding,
+            resId: BigInt(opts.resId),
+            bwRounded: BigInt(opts.bwRounded),
+            bwDataplaneEncoding: Number(opts.bwDataplaneEncoding),
           }),
         );
       },
@@ -365,7 +365,7 @@ export function makeCallCommand(): Command {
         await runTx(
           ctx,
           buildDelistAndTake({
-            packageId: ctx.config.package.id,
+            packageId: ctx.config.sui.packageId,
             interfaceObjectId: opts.interfaceObjectId,
             listingId: opts.listingId,
             sellerAuthTokenId,
@@ -385,20 +385,8 @@ export function makeCallCommand(): Command {
         .requiredOption('--interface-id <n>', 'Interface identifier (u16)', parseInt),
     ).action(async (opts: { config: string; isdAsId: string; interfaceId: number }) => {
       const ctx = await makeCtx(opts.config);
-      const globalRegistryId = resolve(undefined, ctx.config.package?.globalRegistryId, 'global-registry-id');
-
-      const asRegistryId = deriveObjectID(
-        globalRegistryId,
-        'u64',
-        bcs.U64.serialize(isdAsIdToU64(opts.isdAsId)).toBytes(),
-      );
-      console.log(`[debug] asRegistryId: ${asRegistryId}`);
-
-      const interfaceObjId = deriveObjectID(
-        asRegistryId,
-        'u16',
-        bcs.U32.serialize(opts.interfaceId).toBytes(),
-      );
+      const asRegistryId = deriveRegistryId(ctx.config.sui.globalRegistryId, isdAsIdToU64(opts.isdAsId));
+      const interfaceObjId = deriveIfIdFromAS(asRegistryId, opts.interfaceId);
       console.log(`Interface: ${interfaceObjId}`);
 
       // GraphQL JSON: Bag { id: UID } → `id` is a canonical address string.
@@ -437,13 +425,13 @@ export function makeCallCommand(): Command {
   call.addCommand(
     configOpt(
       new Command('owned-assets')
-        .description('List all owned assets'),
+        .description('List all assets owned by the buyer wallet'),
     ).action(async (opts: { config: string; }) => {
       const ctx = await makeCtx(opts.config);
 
       const result = await ctx.client.listOwnedObjects({
-        owner: getDefaultAddress(ctx),
-        type: getObjectType(ctx.config.package.id, "hummingbird_asset", "HummingbirdAsset"),
+        owner: ctx.clientSigner.toSuiAddress(),
+        type: getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
         include: { json: true },
       });
 
@@ -452,12 +440,12 @@ export function makeCallCommand(): Command {
         return;
       }
 
-      const COL = { objectId: 66, isdAsId: 20, ifaceId: 9, ifaceType: 10, start: 20, end: 20, bw: 12 };
+      const COL = { objectId: 66, isdAsId: 20, ingress: 9, egress: 9, start: 20, end: 20, bw: 12 };
       const header = [
         'Object ID'.padEnd(COL.objectId),
         'ISD-AS ID'.padEnd(COL.isdAsId),
-        'If ID'.padEnd(COL.ifaceId),
-        'If Type'.padEnd(COL.ifaceType),
+        'Ingress'.padEnd(COL.ingress),
+        'Egress'.padEnd(COL.egress),
         'Start Time'.padEnd(COL.start),
         'End Time'.padEnd(COL.end),
         'BW (kbps)'.padEnd(COL.bw),
@@ -469,12 +457,11 @@ export function makeCallCommand(): Command {
 
       result.objects.forEach((object) => {
         const fields = object.json as Record<string, unknown> ?? {};
-        const ifaceType = fields.interface_type === 0 || fields.interface_type === '0' ? 'ingress' : 'egress';
         console.log([
           object.objectId.padEnd(COL.objectId),
           String(fields.isd_as_id ?? '?').padEnd(COL.isdAsId),
-          String(fields.interface_id ?? '?').padEnd(COL.ifaceId),
-          ifaceType.padEnd(COL.ifaceType),
+          String(fields.if_ingress_id ?? '-').padEnd(COL.ingress),
+          String(fields.if_egress_id ?? '-').padEnd(COL.egress),
           String(fields.start_time ?? '?').padEnd(COL.start),
           String(fields.exp_time ?? '?').padEnd(COL.end),
           String(fields.bandwidth ?? '?').padEnd(COL.bw),
@@ -494,7 +481,7 @@ export function makeCallCommand(): Command {
 
       const result = await ctx.client.listOwnedObjects({
         owner: getDefaultAddress(ctx),
-        type: getObjectType(ctx.config.package.id, "hummingbird_asset", "RedeemRequest"),
+        type: getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "RedeemRequest"),
         include: { json: true },
       });
 

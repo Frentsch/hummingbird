@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { Transaction } from '@mysten/sui/transactions';
-import { buildRegisterAs } from './registerAs.js';
 import { buildRegisterSeller } from './registerSeller.js';
 import { buildCreateInterface } from './createInterface.js';
 import { buildCreateListing } from './createListing.js';
@@ -14,11 +13,6 @@ const FAKE_PKG = '0x' + 'a'.repeat(64);
 const COIN_TYPE = '0x2::sui::SUI';
 
 describe('transaction builders', () => {
-  it('buildRegisterAs returns a Transaction', () => {
-    const tx = buildRegisterAs({ packageId: FAKE_PKG, globalRegistryId: FAKE_OBJ, isdAsId: 1n });
-    expect(tx).toBeInstanceOf(Transaction);
-  });
-
   it('buildRegisterSeller returns a Transaction', () => {
     const tx = buildRegisterSeller({ packageId: FAKE_PKG, paymentAddress: '0x' + 'a'.repeat(64) });
     expect(tx).toBeInstanceOf(Transaction);
@@ -35,20 +29,23 @@ describe('transaction builders', () => {
   });
 
   it('buildCreateListing returns a Transaction', () => {
-    const tx = buildCreateListing({
+    const tx = buildCreateListing(undefined, {
       packageId: FAKE_PKG,
       interfaceObjectId: FAKE_OBJ,
-      interfaceType: 0,
       asAuthCapId: FAKE_OBJ,
       sellerAuthTokenId: FAKE_OBJ,
       isdAsId: 1n,
-      interfaceId: 1,
-      bandwidth: 1000n,
+      ingressId: 1,
+      egressId: undefined,
+      bandwidth: 1000,
       startTime: 1000n,
       expTime: 2000n,
+      routerOnly: false,
       timeGranularity: 100n,
       timeMinDuration: 100n,
-      minBandwidth: 100n,
+      timeMaxDuration: 1000n,
+      minBandwidth: 100,
+      maxBandwidth: 1000,
       price: 10n,
       issuer: '0x0000000000000000000000000000000000000000000000000000000000000001',
       coinType: COIN_TYPE,
@@ -63,7 +60,7 @@ describe('transaction builders', () => {
       listingId: FAKE_OBJ,
       startTime: 1000n,
       expTime: 2000n,
-      bandwidth: 500n,
+      bandwidth: 500,
       maxPrice: 100000n,
       coinType: COIN_TYPE,
     });
@@ -111,17 +108,16 @@ describe('transaction builders', () => {
  * Run manually with: TESTNET_DRY_RUN=1 pnpm test
  */
 describe.skipIf(!process.env['TESTNET_DRY_RUN'])('dry-run against testnet', () => {
-  it('registerAs dry-run completes without error', async () => {
+  it('registerSeller dry-run fails on a non-existent package', async () => {
     const { createSuiClient } = await import('../sui-client.js');
     const { Ed25519Keypair } = await import('@mysten/sui/keypairs/ed25519');
     const { dryRunTransaction } = await import('../execute.js');
 
     const client = createSuiClient('testnet');
     const signer = new Ed25519Keypair();
-    const tx = buildRegisterAs({
-      packageId: FAKE_PKG,
-      globalRegistryId: FAKE_OBJ,  // will fail on-chain, but dry-run still validates structure
-      isdAsId: 1n,
+    const tx = buildRegisterSeller({
+      packageId: FAKE_PKG,  // will fail on-chain, but dry-run still validates structure
+      paymentAddress: signer.toSuiAddress(),
     });
     // Dry-run against a non-existent object will fail; that's expected and typed.
     const { SuiTransactionError } = await import('../errors.js');

@@ -9,17 +9,21 @@ function makeTempPath(): string {
 }
 
 const VALID_TOML = `
-[network]
-name = "testnet"
+[sui]
+network = "testnet"
+keystorePath = "/tmp/sui.keystore"
+packageId = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab"
+globalRegistryId = "0x1"
 
-[keystore]
-path = "/tmp/sui.keystore"
+[as]
 
-[grpc]
-port = 9090
+[client]
+encryptionKeyPath = "./auth-keypair.json"
 
-[package]
-id = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab"
+[market]
+authServerUrl = "http://localhost:9092"
+grpcPort = 9090
+dbPath = "./reservations.db"
 `;
 
 describe('loadConfig', () => {
@@ -28,8 +32,9 @@ describe('loadConfig', () => {
     await writeFile(path, VALID_TOML, 'utf-8');
     try {
       const cfg = await loadConfig(path);
-      expect(cfg.network.name).toBe('testnet');
-      expect(cfg.grpc.port).toBe(9090);
+      expect(cfg.sui.network).toBe('testnet');
+      expect(cfg.market.grpcPort).toBe(9090);
+      expect(cfg.market.coinType).toBe('0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI');
     } finally {
       await unlink(path);
     }

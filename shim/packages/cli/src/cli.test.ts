@@ -19,12 +19,12 @@ describe('CLI command structure', () => {
     expect(cmd).toBeDefined();
   });
 
-  it('program has call command with 8 subcommands', () => {
+  it('program has call command with 10 subcommands', () => {
     const prog = makeTestProgram();
     const call = prog.commands.find((c) => c.name() === 'call');
     expect(call).toBeDefined();
     const subNames = call!.commands.map((c) => c.name());
-    expect(subNames).toContain('register-as');
+    // AS registration goes through the auth-server (marketplace_client --register), not a one-shot call.
     expect(subNames).toContain('register-seller');
     expect(subNames).toContain('create-interface');
     expect(subNames).toContain('create-listing');
@@ -32,7 +32,10 @@ describe('CLI command structure', () => {
     expect(subNames).toContain('redeem');
     expect(subNames).toContain('deliver-reservation');
     expect(subNames).toContain('delist-and-take');
-    expect(subNames).toHaveLength(8);
+    expect(subNames).toContain('list-listings');
+    expect(subNames).toContain('owned-assets');
+    expect(subNames).toContain('redeem-requests');
+    expect(subNames).toHaveLength(10);
   });
 
   it('program has keys command with list subcommand', () => {
@@ -43,15 +46,18 @@ describe('CLI command structure', () => {
     expect(subNames).toContain('list');
   });
 
-  it('call register-as has required options', () => {
+  it('call create-listing has required options', () => {
     const prog = makeTestProgram();
-    const registerAs = prog.commands
+    const createListing = prog.commands
       .find((c) => c.name() === 'call')!
-      .commands.find((c) => c.name() === 'register-as')!;
+      .commands.find((c) => c.name() === 'create-listing')!;
 
-    const opts = registerAs.options.map((o) => o.long);
-    expect(opts).toContain('--global-registry-id');
-    expect(opts).toContain('--isd-as-id');
+    const opts = createListing.options.map((o) => o.long);
+    expect(opts).toContain('--ingress-id');
+    expect(opts).toContain('--egress-id');
+    expect(opts).toContain('--bandwidth');
+    expect(opts).toContain('--time-max-duration');
+    expect(opts).toContain('--max-bandwidth');
     expect(opts).toContain('--config');
   });
 
@@ -62,8 +68,8 @@ describe('CLI command structure', () => {
       .commands.find((c) => c.name() === 'buy-and-take')!;
 
     const opts = buyAndTake.options.map((o) => o.long);
-    expect(opts).toContain('--interface-object-id');
     expect(opts).toContain('--listing-id');
+    expect(opts).toContain('--max-price');
     expect(opts).toContain('--payment-coin-id');
     expect(opts).toContain('--coin-type');
   });
