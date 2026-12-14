@@ -41,18 +41,48 @@ import {
   isdAsIdToU64,
   buildRedeemPair,
   getHummingbirdAsset,
+  parseHummingbirdAssetFields,
   openSealed,
   deriveIfIdFromAS,
   deriveRegistryId,
   buildDelistAndDestroy,
   addReturnChange,
 } from '@sui-shim/core';
-import type { ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
+import type { HummingbirdAsset, ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
 import { bytesToSuiHex, ListingToQueryAsset, suiHexToBytes, SuiToRpcAsset } from '../helpers.js';
 
 const API_MAJOR_VERSION = 0;
 const API_MINOR_VERSION = 1;
+
+/**
+ * Read assets created or changed by a transaction. Transaction effects do not say which
+ * command produced which object, so callers order the assets by their fields.
+ */
+async function readAssets(state: AppState, ids: string[]): Promise<{ id: string; asset: HummingbirdAsset }[]> {
+  if (ids.length === 0) return [];
+  const { objects } = await state.client.getObjects({ objectIds: ids, include: { json: true } });
+  return objects.map((obj, i) => {
+    if (obj instanceof Error || !obj.json) throw new ConnectError(`Failed to read asset ${ids[i]}: ${obj}`, Code.Internal);
+    return { id: ids[i]!, asset: parseHummingbirdAssetFields(obj.json) };
+  });
+}
+
+/**
+ * Order `found` to follow `wanted`: each wanted entry takes the first unused entry it matches.
+ * Identical entries are interchangeable, so their order does not matter. Entries nothing
+ * matched are appended rather than dropped, so the caller still learns about every asset.
+ */
+function matchInOrder<W, F>(wanted: W[], found: F[], matches: (w: W, f: F) => boolean): F[] {
+  const left = [...found];
+  const ordered: F[] = [];
+  for (const w of wanted) {
+    const i = left.findIndex(f => matches(w, f));
+    if (i >= 0) ordered.push(...left.splice(i, 1));
+  }
+  if (left.length > 0) console.warn(`${left.length} asset(s) did not match the request; appending them unordered`);
+  return [...ordered, ...left];
+}
 
 function filterAsset(asset: SearchAsset, req: SearchAssetsRequest): boolean {
   if (req.ia              !== undefined && asset.ia          !== req.ia)              return false;
@@ -383,9 +413,24 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         // In practice this should never happpen assuming assets prices are set properly, but when testing with small values this might happen 
         cost = cost<0n?0n:cost; 
         
-        const boughtIds = result.effects.changedObjects.filter(obj => result.objectTypes[obj.objectId]?.includes("hummingbird_asset::HummingbirdAsset"));
-        
-        const bought = boughtIds.map(m => new BoughtAsset({ assetId: suiHexToBytes(m.objectId) }));
+        const boughtIds = result.effects.changedObjects
+          .filter(obj => result.objectTypes[obj.objectId]?.includes("hummingbird_asset::HummingbirdAsset"))
+          .map(obj => obj.objectId);
+
+        // Return the assets in request order (spec): match each requested slice to the
+        // bought asset with the same AS, interfaces, interval and bandwidth.
+        const ordered = matchInOrder(
+          metas.map((meta, i) => ({ listed: parseHummingbirdAssetFields(meta.fields['asset'] as Record<string, unknown>), req: req.assets[i]! })),
+          await readAssets(state, boughtIds),
+          ({ listed, req: r }, { asset }) =>
+            asset.isdAsId === listed.isdAsId
+            && asset.ifIngressId === listed.ifIngressId
+            && asset.ifEgressId === listed.ifEgressId
+            && asset.startTime === r.startsAtExactly!.seconds
+            && asset.expTime === r.stopsAtExactly!.seconds
+            && asset.bandwidth === BigInt(r.bandwidthExact),
+        );
+        const bought = ordered.map(({ id }) => new BoughtAsset({ assetId: suiHexToBytes(id) }));
         return new BuyAssetsResponse({ assets: bought, cost});
       } catch (error) {
         console.log(error);
@@ -529,6 +574,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       tx.setGasBudget(gasBudget);
 
       const assetId = bytesToSuiHex(req.assetId);
+      const createdBwSplits: number[] = [];
       if (req.splitOption.case === 'timeSplit') {
         for (const split of req.splitOption.value.splits) {
           const newAsset = tx.moveCall({
@@ -554,6 +600,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             );
           }
           if (split === remaining) break;
+          createdBwSplits.push(split);
           const newAsset = tx.moveCall({
             target: `${state.config.sui.packageId}::hummingbird_asset::split_bandwidth`,
             arguments: [tx.object(assetId), tx.pure.u32(split)],
@@ -566,9 +613,15 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       try {
         const result = await executeTransaction(state.client, state.clientSigner, tx);
         console.log(result);
-        const newAssetIds = result.effects.changedObjects.filter(c => c.idOperation === 'Created').map(obj => suiHexToBytes(obj.objectId ?? '0x0'));
+        const created = await readAssets(state,
+          result.effects.changedObjects.filter(c => c.idOperation === 'Created').map(c => c.objectId));
 
-        return new SplitAssetResponse({ assetIds: [... newAssetIds, req.assetId] });
+        // Return the assets in split order (spec). Each split cuts its piece off the original
+        // asset, which keeps the last piece: the latest interval, or the remaining bandwidth.
+        const ordered = req.splitOption.case === 'timeSplit'
+          ? [...created].sort((a, b) => (a.asset.startTime < b.asset.startTime ? -1 : 1))
+          : matchInOrder(createdBwSplits, created, (bw, { asset }) => asset.bandwidth === BigInt(bw));
+        return new SplitAssetResponse({ assetIds: [...ordered.map(({ id }) => suiHexToBytes(id)), req.assetId] });
       }catch (error){
         console.log(error)
         throw new ConnectError(`${error}`, Code.Internal)
