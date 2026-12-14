@@ -175,14 +175,32 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
 
 
 export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceImpl<typeof IMarketplaceService>> {
+  // The market's currency, from the coin's on-chain metadata: its symbol (e.g. SUI, USDC)
+  // and decimals, so that prices, max_price and cost in base units read as 10^-decimals of
+  // the currency. Read once; on failure fall back to the config and retry on the next call.
+  let currency: { name: string; exponent: number } | undefined;
+  async function marketCurrency(): Promise<{ name: string; exponent: number }> {
+    if (currency) return currency;
+    try {
+      const { coinMetadata } = await state.client.getCoinMetadata({ coinType: state.config.market.coinType });
+      if (!coinMetadata) throw new Error('coin has no metadata');
+      currency = { name: coinMetadata.symbol, exponent: coinMetadata.decimals };
+      return currency;
+    } catch (error) {
+      console.warn(`Failed to read metadata of ${state.config.market.coinType}, using the config: ${error}`);
+      return { name: state.config.market.coinType, exponent: state.config.market.coinExponent };
+    }
+  }
+
   return {
-    info(_req, _ctx) {
+    async info(_req, _ctx) {
       console.log("info request");
+      const { name, exponent } = await marketCurrency();
       return new MarketplaceInfoResponse({
         apiMajorVersion: API_MAJOR_VERSION,
         apiMinorVersion: API_MINOR_VERSION,
-        currency: state.config.market.coinType,
-        currencyExponent: state.config.market.coinExponent,
+        currency: name,
+        currencyExponent: exponent,
         maxStatisticsGranularity: 1,
         pricingStrategy: PricingStrategy.static_pricing,
         transactionFeeAbsolute: BigInt(state.config.sui.gasBudget),

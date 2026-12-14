@@ -33,6 +33,7 @@ export const ConfigSchema = z.object({
     grpcPort: z.number().int().min(1).max(65535).default(9091),
     dbPath: z.string(),
     coinType: z.string().default("0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"),
+    // Used for Info's currency_exponent only if the coin's on-chain metadata cannot be read.
     coinExponent: z.int().default(9),
   }),
 });
