@@ -108,10 +108,6 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
               interfaceId: ifId,
             })
           );
-
-          while(!await state.client.getObject({objectId: interfaceObjectId}).then(_ => true).catch(_ => false)){
-              console.log("Newly created interface not yet registered on-chain. Wait before publishing asset...")
-          }
         }catch(error){
           console.log(error);
           if (error instanceof SimulationError && error.executionError?.$kind === 'MoveAbort') {

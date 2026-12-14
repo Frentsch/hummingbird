@@ -30,7 +30,12 @@ export async function executeTransaction(
 
 
     const txn = result.$kind === 'Transaction' ? result.Transaction : result.FailedTransaction;
-    
+
+    // GraphQL is served from an indexer that trails the fullnode. Wait until it has
+    // indexed this transaction, so the next transaction built from GraphQL sees the
+    // new object versions (gas coin, AsAuthCap, ...) instead of stale ones.
+    await client.waitForTransaction({ digest: txn.digest });
+
     if (!txn.status.success) {
       console.log(`${txn.status.error.$kind}`)
       if(i==attempts-1)
