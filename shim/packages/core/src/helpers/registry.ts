@@ -2,11 +2,22 @@ import { deriveObjectID } from '@mysten/sui/utils';
 import type { SuiClientTypes } from '@mysten/sui/client';
 import type { SuiGraphQLClient } from '../sui-client.js';
 
+/**
+ * Read an object with its JSON content, or undefined if it does not exist (for example an
+ * interface or AS registry that was never created). Any other failure, such as a network
+ * error, is thrown, so callers do not mistake it for "no listings".
+ */
+async function getObjectIfExists(client: SuiGraphQLClient, objectId: string) {
+    const { objects: [obj] } = await client.getObjects({ objectIds: [objectId], include: { json: true } });
+    if (obj instanceof Error) return undefined;
+    return obj;
+}
+
 
 export async function getAllListingsOf(interfaceId: string, coinType: string, client: SuiGraphQLClient): Promise<any[]> {
-    const interfaceObj = await client.getObject({ objectId: interfaceId,  include: { json: true } }).catch((_)=>{});
+    const interfaceObj = await getObjectIfExists(client, interfaceId);
     if(!interfaceObj) return [];
-    const interfaceJson = interfaceObj.object.json;
+    const interfaceJson = interfaceObj.json;
     if (!interfaceJson) return [];
 
     const listingsBag = interfaceJson['listings'] as { id: string } | undefined;
@@ -34,9 +45,9 @@ export async function getAllListingsOf(interfaceId: string, coinType: string, cl
 }
 
 export async function getAllInterfacesOf(asRegistryId: string, client: SuiGraphQLClient): Promise<string[]> {
-    const registryObj = await client.getObject({ objectId: asRegistryId, include: { json: true } }).catch((_) => {});
+    const registryObj = await getObjectIfExists(client, asRegistryId);
     if(!registryObj) return []
-    const registryJson = registryObj.object.json;
+    const registryJson = registryObj.json;
     if (!registryJson) return [];
 
     const interfacesBag = registryJson['interfaces'] as { id: string } | undefined;

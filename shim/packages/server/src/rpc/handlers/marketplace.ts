@@ -301,7 +301,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
               marketListings = listings
             } catch (error) {
               console.log(error);
-              throw new ConnectError(`Failed to fetch all Listings: ${error}`);
+              throw new ConnectError(`Failed to fetch all Listings: ${error}`, Code.Internal);
             }
           }
         } else {
@@ -315,10 +315,9 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
                 result.push(...listings);
               }
             }
-            console.log(result)
-            console.log(ListingsToAssets(result));
           } catch (error) {
             console.log(error);
+            throw new ConnectError(`Failed to fetch all Listings: ${error}`, Code.Internal);
           }
           marketListings = result
         }
@@ -443,7 +442,8 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           const egressAsset = getHummingbirdAsset(egressObj);
           const egressIfId  = egressAsset.ifEgressId;
           
-          if(!(ingressIfId&&egressIfId)) throw new ConnectError("Asset Mismatch. Ingress asset must have ingress id set. Egress asset must have egress id set", Code.FailedPrecondition);
+          // Interface ID 0 is valid (reservations starting or ending in this AS), so test for null.
+          if(ingressIfId === null || egressIfId === null) throw new ConnectError("Asset Mismatch. Ingress asset must have ingress id set. Egress asset must have egress id set", Code.FailedPrecondition);
           
           tx = buildRedeem({ packageId: state.config.sui.packageId, ingressAssetId: ingressId, egressAssetId: egressId, publicKey });
           reservation.ingressId = ingressIfId;
@@ -529,18 +529,38 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       tx.setGasBudget(gasBudget);
 
       const assetId = bytesToSuiHex(req.assetId);
-      for(var idx = 0; idx < req.splitOption.value.splits.length; idx++){
-        console.log(req.splitOption.value.splits[idx])
-        const newAsset = req.splitOption.case === 'timeSplit'
-        ? tx.moveCall({
+      if (req.splitOption.case === 'timeSplit') {
+        for (const split of req.splitOption.value.splits) {
+          const newAsset = tx.moveCall({
             target: `${state.config.sui.packageId}::hummingbird_asset::split_time`,
-            arguments: [tx.object(assetId), tx.pure.u64(BigInt(req.splitOption.value.splits[idx]?.seconds??0))],
-          })
-        : tx.moveCall({
-            target: `${state.config.sui.packageId}::hummingbird_asset::split_bandwidth`,
-            arguments: [tx.object(assetId), tx.pure.u32(req.splitOption.value.splits[idx]??0)],
+            arguments: [tx.object(assetId), tx.pure.u64(BigInt(split.seconds))],
           });
-        tx.transferObjects([newAsset], tx.pure.address(state.clientSigner.toSuiAddress()));
+          tx.transferObjects([newAsset], tx.pure.address(state.clientSigner.toSuiAddress()));
+        }
+      } else {
+        // Each split takes the given bandwidth off the asset. The contract only splits off
+        // less than the asset still holds, so when the splits add up to the whole bandwidth
+        // the last portion is the original asset itself and needs no split.
+        const splits = req.splitOption.value.splits;
+        let remaining = Number(getHummingbirdAsset(
+          await state.client.getObject({ objectId: assetId, include: { json: true } }),
+        ).bandwidth);
+        for (const [idx, split] of splits.entries()) {
+          const last = idx === splits.length - 1;
+          if (split === 0 || split > remaining || (split === remaining && !last)) {
+            throw new ConnectError(
+              `bandwidth splits must be positive and add up to at most the asset's bandwidth (${remaining} kbps left before split ${idx})`,
+              Code.InvalidArgument,
+            );
+          }
+          if (split === remaining) break;
+          const newAsset = tx.moveCall({
+            target: `${state.config.sui.packageId}::hummingbird_asset::split_bandwidth`,
+            arguments: [tx.object(assetId), tx.pure.u32(split)],
+          });
+          tx.transferObjects([newAsset], tx.pure.address(state.clientSigner.toSuiAddress()));
+          remaining -= split;
+        }
       }
       
       try {
