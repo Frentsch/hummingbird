@@ -271,7 +271,8 @@ module hummingbird::marketplace {
         let effective_price = duration * (bw as u64) * price;
         assert!(coin::value(payment) >= effective_price, EInsufficientPayment);
         let payment_coin = coin::split(payment, effective_price, ctx);
-        transfer::public_transfer(payment_coin, seller.payment_address);
+        // Credit the seller's address balance instead of creating a coin object per sale.
+        coin::send_funds(payment_coin, seller.payment_address);
         asset
     }
 

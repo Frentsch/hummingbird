@@ -26,6 +26,10 @@ environments that `Move.toml` does not declare; use `sui client test-publish --b
 Then copy the PackageID and GlobalRegistry ObjectID into `shim/shim.toml` (`sui.packageId`, `sui.globalRegistryId`),
 and copy the PackageID, GlobalRegistry ObjectID and MarketAdminCap ObjectId into `auth-server/auth-server.json`.
 The publishing wallet owns the MarketAdminCap, so it is the wallet the auth-server signs with.
+The auth-server can only sign with Ed25519 keys; if the publishing key is another type (Sui CLI 1.86 creates
+ML-DSA-65 keys by default), transfer the MarketAdminCap to an Ed25519 address. It pays gas from the wallet's
+SUI address balance, where faucet payouts and `sui client send-funds` land, when that covers `sui.gasBudget`,
+and from a SUI coin object otherwise.
 
 ## Configuration (`shim.toml`)
 - `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,

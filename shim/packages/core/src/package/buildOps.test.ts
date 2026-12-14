@@ -63,6 +63,7 @@ describe('transaction builders', () => {
       bandwidth: 500,
       maxPrice: 100000n,
       coinType: COIN_TYPE,
+      buyer: FAKE_OBJ,
     });
     // listingId is passed as tx.pure.id() — enforced in the wrapper source.
     expect(tx).toBeInstanceOf(Transaction);

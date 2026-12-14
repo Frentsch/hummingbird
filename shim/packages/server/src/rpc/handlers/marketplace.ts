@@ -45,6 +45,7 @@ import {
   deriveIfIdFromAS,
   deriveRegistryId,
   buildDelistAndDestroy,
+  addReturnChange,
 } from '@sui-shim/core';
 import type { ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
@@ -373,7 +374,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           }, budget);
         }
         
-        tx.transferObjects([budget], tx.pure.address(state.clientSigner.toSuiAddress()));
+        addReturnChange(tx, budget, state.config.market.coinType, state.clientSigner.toSuiAddress());
 
         const result = await executeTransaction(state.client, state.clientSigner, tx);
 

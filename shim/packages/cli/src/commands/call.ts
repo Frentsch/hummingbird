@@ -209,7 +209,7 @@ export function makeCallCommand(): Command {
           .requiredOption('--exp-time <s>', 'Desired expiry time (u64)', parseInt)
           .requiredOption('--bandwidth <n>', 'Desired bandwidth (u64)', parseInt)
           .requiredOption('--max-price <n>', 'Max price to pay for this asset (u64)', parseInt)
-          .option('--payment-coin-id <id>', 'Coin object ID to pay with (omit to use the gas coin)'),
+          .option('--payment-coin-id <id>', 'Coin object ID to pay with (omit to pay from the buyer\'s balance)'),
       ),
     ).action(
       async (opts: {
@@ -237,6 +237,8 @@ export function makeCallCommand(): Command {
             bandwidth: opts.bandwidth,
             maxPrice: BigInt(opts.maxPrice),
             coinType: opts.coinType,
+            buyer: ctx.clientSigner.toSuiAddress(),
+            paymentCoinId: opts.paymentCoinId,
           }),
           ctx.clientSigner,
         );

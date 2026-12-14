@@ -2,7 +2,9 @@ package sui
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"strings"
 	"time"
@@ -103,6 +105,58 @@ func fetchGasPrice(ctx context.Context, ledger v2.LedgerServiceClient) (uint64, 
 	return resp.GetEpoch().GetReferenceGasPrice(), nil
 }
 
+// setGasPayment chooses how tx pays for gas. If the signer's SUI address
+// balance covers the budget, gas is paid from it: the gas payment stays
+// empty, and the transaction gets a ValidDuring expiration (current epoch to
+// the next one, plus a random nonce), which Sui requires for replay protection
+// when no gas coin is used. Funds sent to an address, such as faucet payouts
+// and `sui client send-funds`, land in its address balance. Otherwise gas is
+// paid with a SUI coin object.
+func (c *Client) setGasPayment(ctx context.Context, tx *transaction.Transaction, ledger v2.LedgerServiceClient, state v2.StateServiceClient) error {
+	suiType := "0x2::sui::SUI"
+	balResp, err := state.GetBalance(ctx, &v2.GetBalanceRequest{
+		Owner:    &c.kp.SuiAddress,
+		CoinType: &suiType,
+	})
+	if err != nil {
+		return fmt.Errorf("GetBalance: %w", err)
+	}
+	if balResp.GetBalance().GetAddressBalance() >= c.gasBudget {
+		info, err := ledger.GetServiceInfo(ctx, &v2.GetServiceInfoRequest{})
+		if err != nil {
+			return fmt.Errorf("GetServiceInfo: %w", err)
+		}
+		chain, err := transaction.ConvertObjectDigestStringToBytes(models.ObjectDigest(info.GetChainId()))
+		if err != nil {
+			return fmt.Errorf("parse chain id %q: %w", info.GetChainId(), err)
+		}
+		var nonce [4]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return fmt.Errorf("generate nonce: %w", err)
+		}
+		minEpoch := info.GetEpoch()
+		maxEpoch := minEpoch + 1
+		tx.SetGasPayment([]transaction.SuiObjectRef{})
+		tx.SetExpiration(transaction.TransactionExpiration{
+			ValidDuring: &transaction.ValidDuring{
+				MinEpoch: &minEpoch,
+				MaxEpoch: &maxEpoch,
+				Chain:    *chain,
+				Nonce:    binary.LittleEndian.Uint32(nonce[:]),
+			},
+		})
+		return nil
+	}
+
+	gasCoin, err := fetchGasCoin(ctx, state, c.kp.SuiAddress)
+	if err != nil {
+		return fmt.Errorf("address balance %d MIST is below the gas budget %d MIST, and no gas coin is available: %w",
+			balResp.GetBalance().GetAddressBalance(), c.gasBudget, err)
+	}
+	tx.SetGasPayment([]transaction.SuiObjectRef{*gasCoin})
+	return nil
+}
+
 // fetchGasCoin returns a SUI coin owned by address, suitable as gas payment.
 func fetchGasCoin(ctx context.Context, state v2.StateServiceClient, address string) (*transaction.SuiObjectRef, error) {
 	coinType := "0x2::coin::Coin<0x2::sui::SUI>"
@@ -160,16 +214,13 @@ func (c *Client) RegisterAsFor(packageID, globalRegistryID, marketAdminCapID str
 	if err != nil {
 		return "", fmt.Errorf("fetch gas price: %w", err)
 	}
-	gasCoin, err := fetchGasCoin(ctx, stateService, c.kp.SuiAddress)
-	if err != nil {
-		return "", fmt.Errorf("fetch gas coin: %w", err)
-	}
-
 	tx := transaction.NewTransaction()
 	tx.SetSigner(signer.NewSigner(c.kp.PrivKey.Seed()))
 	tx.SetGasPrice(gasPrice)
 	tx.SetGasBudget(c.gasBudget)
-	tx.SetGasPayment([]transaction.SuiObjectRef{*gasCoin})
+	if err := c.setGasPayment(ctx, tx, ledgerService, stateService); err != nil {
+		return "", fmt.Errorf("gas payment: %w", err)
+	}
 	exp := time.Now().Add(time.Hour * 24 * 365).Unix();
 	tx.MoveCall(models.SuiAddress(packageID), "registry", "register_as_for", nil, []transaction.Argument{
 		tx.Object(capArg),
