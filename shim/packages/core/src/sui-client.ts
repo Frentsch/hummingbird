@@ -7,7 +7,7 @@ import type { Network } from './package/manifest.js';
 export type { SuiGraphQLClient, SuiGrpcClient };
 
 const GRAPHQL_URLS: Record<Network, string> = {
-  mainnet: 'https://graphql.mainent.sui.io/graphql',
+  mainnet: 'https://graphql.mainnet.sui.io/graphql',
   testnet: 'https://graphql.testnet.sui.io/graphql',
   devnet:  'https://sui-devnet.mystenlabs.com/graphql',
   localnet: 'http://127.0.0.1:9125/graphql',
@@ -27,14 +27,16 @@ export function createSuiClient(network: Network): SuiGraphQLClient {
 
 /**
  * Return a SuiGrpcClient for the given network.
- * If grpcUrl is provided (e.g. "fullnode.testnet.sui.io:443"), uses native gRPC over TLS.
- * Otherwise falls back to the SDK's default gRPC-web transport.
+ * If grpcUrl is provided (e.g. "fullnode.testnet.sui.io:443"), uses native gRPC over TLS;
+ * a URL starting with "http://" (e.g. "http://127.0.0.1:9000" for a local network) uses
+ * plaintext gRPC. Otherwise falls back to the SDK's default gRPC-web transport.
  */
 export function createSuiGrpcClient(network: Network, grpcUrl?: string): SuiGrpcClient {
   if (grpcUrl) {
+    const plaintext = grpcUrl.startsWith('http://');
     const transport = new GrpcTransport({
-      host: grpcUrl,
-      channelCredentials: ChannelCredentials.createSsl(),
+      host: plaintext ? grpcUrl.slice('http://'.length) : grpcUrl,
+      channelCredentials: plaintext ? ChannelCredentials.createInsecure() : ChannelCredentials.createSsl(),
     });
     return new SuiGrpcClient({ network, transport });
   }
