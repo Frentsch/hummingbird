@@ -21,6 +21,6 @@ export type { RedeemPairParams } from './redeem.js';
 export { buildDeliverReservation } from './deliverReservation.js';
 export type { DeliverReservationParams } from './deliverReservation.js';
 
-export { buildDelistAndTake } from './delistAndTake.js';
+export { buildDelistAndTake, buildDelistAndDestroy } from './delistAndTake.js';
 export type { DelistAndTakeParams } from './delistAndTake.js';
 

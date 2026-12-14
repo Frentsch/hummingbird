@@ -44,12 +44,12 @@ import {
   openSealed,
   deriveIfIdFromAS,
   deriveRegistryId,
+  buildDelistAndDestroy,
 } from '@sui-shim/core';
 import type { ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
 import { bytesToSuiHex, ListingToQueryAsset, suiHexToBytes, SuiToRpcAsset } from '../helpers.js';
 import { TextEncoder } from 'node:util';
-import { buildDelistAndDestroy } from '../../../../core/src/package/delistAndTake.js';
 
 const API_MAJOR_VERSION = 0;
 const API_MINOR_VERSION = 1;
