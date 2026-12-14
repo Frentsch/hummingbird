@@ -8,7 +8,7 @@ export type { TxResult } from './execute.js';
 export { EventListener } from './event-listener.js';
 export type { RedeemEvent, RedeemEventHandler } from './event-listener.js';
 export { DeliveryListener, DeliveryTimeoutError } from './delivery-listener.js';
-export type { DeliveryResult } from './delivery-listener.js';
+export type { DeliveryResult, PendingDelivery } from './delivery-listener.js';
 export { ConfigSchema, loadConfig, saveConfig } from './config.js';
 export type { Config } from './config.js';
 export * from './helpers.js';

@@ -447,21 +447,24 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           reservation.egressId = egressIfId;
       }
         
-          console.log(`waiting for redemption of ${publicKey}`);
-          const deliveryPromise = state.deliveryListener.waitForDelivery(
+          // Subscribe to deliveries before submitting the redeem transaction, so the
+          // AS's answer cannot arrive before we listen for it.
+          const pending = state.deliveryListener.waitForDelivery(
             publicKey,
             state.config.sui.packageId,
             state.config.client.timeoutSecs * 1000,
           );
-          // The delivery listener needs a moment to start, but the reservation could already arrive before that which would lead to us missing the reservation. 
-          // To avoid this we wait a moment to allow for the delivery listener to start up. TODO: wait only until the listener is started and not longer.
-          await new Promise(resolve => setTimeout(resolve, 2000))
-          
-          const result = await executeTransaction(state.client, state.clientSigner, tx);
+          let delivery;
+          try {
+            await pending.ready;
+            await executeTransaction(state.client, state.clientSigner, tx);
+            delivery = await pending.delivery;
+          } catch (err) {
+            pending.cancel();
+            throw err;
+          }
 
-          const delivery = await deliveryPromise;
-          
-          console.log(`received delivery${delivery.resId}`);
+          console.log(`received delivery of reservation ${delivery.resId}`);
           const authKey = await openSealed(state.authKeypair,delivery.encryptedReservation);
           const authenticationKey = new TextDecoder().decode(authKey);
           console.log(authenticationKey);
