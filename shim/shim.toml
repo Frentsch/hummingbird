@@ -1,15 +1,9 @@
-[network]
-name = "testnet"
+[sui]
+network = "testnet"
 grpcUrl = "fullnode.testnet.sui.io:443"
-
-[keystore]
-path = "/home/frentsch/.sui/sui_config/sui.keystore"
-
-[grpc]
-port = 9091
-
-[package]
-id = "0x69dd3bc699544452d842778ddd85a171fa2826a73b0f721812a046685c55791a"
+gasBudget = 50_000_000
+keystorePath = "/home/frentsch/.sui/sui_config/sui.keystore"
+packageId = "0x69dd3bc699544452d842778ddd85a171fa2826a73b0f721812a046685c55791a"
 globalRegistryId = "0xb6428aa2d61b58211b97ebfb3709b070cabda526e43dcd76391a7896c2891c8b"
 
 [as]
@@ -19,17 +13,11 @@ asAuthCapId = "0xe5e80e18dd1657ec95ce53d51190f6bfaa677dbbd11c42553c3e44c7efa95ec
 sellerAuthTokenId = "0x98c0f166baae39811580d40d72eedc7a9933c55a12f7baa7ab994b249eb59306"
 interfaces = [ "0x66cfd8708c083f60407b74f824239e28ebafbdaf14ad01faf95c27ee2b85fd17", "0x765c68d5c4ed4b3d882c231c17185677fa503fcc804dccf4db12ad09090fea96" ]
 
-[redemption]
+[client]
 timeoutSecs = 60
+encryptionKeyPath = "./auth-keypair.json"
 
-[db]
-path = "./reservations.db"
-
-[crypto]
-authKeyPath = "./auth-keypair.json"
-
-[transaction]
-gasBudget = 50000000
-
-[authServer]
-url = "http://localhost:9092"
+[market]
+authServerUrl = "http://localhost:9092"
+grpcPort = 9091
+dbPath = "./reservations.db"

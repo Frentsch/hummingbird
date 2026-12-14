@@ -1,37 +1,64 @@
 # Development
 
-## publishing new contracts
-To publish new contracts, first install the sui cli  
-cd contracts  
-rm Published.toml  
-sui client publish  
+## Requirements
+- Node 22 or 24 (see `.nvmrc`). Node 26 is not supported: `better-sqlite3` 11 does not build on it.
+- pnpm
+- Sui CLI (tested with 1.86.0)
+- Go, for the auth-server and the scion `marketplace_client`
 
-Then copy the PackageID and GlobalRegistry ObjectID into the `shim/shim.toml`file, and copy the PackageID, GlobalRegistry ObjectID and MarketAdminCap ObjectId into `auth-server/auth-server.json` 
+Install the dependencies and generate the protobuf code:
+
+```
+cd shim
+pnpm install
+pnpm proto:gen
+```
+
+## Publishing new contracts
+```
+cd contracts
+rm Published.toml
+sui client publish
+```
+Publishing on testnet costs about 1.13 SUI. On a local network (`sui start`), `sui client publish` refuses
+environments that `Move.toml` does not declare; use `sui client test-publish --build-env testnet` instead.
+
+Then copy the PackageID and GlobalRegistry ObjectID into `shim/shim.toml` (`sui.packageId`, `sui.globalRegistryId`),
+and copy the PackageID, GlobalRegistry ObjectID and MarketAdminCap ObjectId into `auth-server/auth-server.json`.
+The publishing wallet owns the MarketAdminCap, so it is the wallet the auth-server signs with.
+
+## Configuration (`shim.toml`)
+- `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,
+  `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs.
+- `[as]`: the AS operator wallet (`walletAddress`) and the AS objects. Registration fills in `isdAsId`,
+  `asRegistryId`, `asAuthCapId` and `sellerAuthTokenId` and writes them back to the config file.
+- `[client]`: the buyer wallet (`walletAddress`), the key used to receive reservations, redemption timeout.
+- `[market]`: auth-server URL, the port the shim listens on, reservation database, coin type.
+
+Use different wallets for the auth-server and the AS: a wallet used by two processes can make one of them
+build a transaction with an outdated gas coin.
 
 # Run
 ## 1. Start the daemon
 cd shim
-pnpm exec sui-shim daemon
+pnpm exec sui-shim daemon [--config shim.toml]
 
 ## 2. Start the auth server
 cd auth-server
 go build cmd/auth-server/main.go
-./main
+./main [auth-server.json]
 
 ## 2b. (testing only) Start MockAS instead of a real AS
-## Answers every RedeemAssetFromASRequest with a canned response, useful for
-## exercising the redemption flow without a real auth server.
+Answers every RedeemAssetFromASRequest with a canned response, useful for
+exercising the redemption flow without a real AS redemption service.
+It connects to the shim on `market.grpcPort` of the config in `SHIM_CONFIG` (default `mock-as.toml`).
+
 cd shim
 pnpm --filter @sui-shim/mock-as start
 
 ## 3. Register AS
-### start auth-server
-go build cmd/auth-server/main.go  
-./main
-
-### regsiter AS (Justin's tool)
-./marketplace_client --register  
-Currently requires the pubkey to be stored in auth-server/data/certs for vverification.
+./marketplace_client --register
+Currently requires the AS certificate to be stored in auth-server/data/certs for verification.
 Follow the steps for registration as outlined in Justins tool (marketplace_account_client). Set marketplace_account_api to http://localhost:9091
 Note that the jwt tokens returned are not needed since the local shim holds all crpytographic materials needed to interact with the marketplace.
 
@@ -41,37 +68,39 @@ marketplace is located at http://localhost:9091
 Publish assets as the AS or buy assets as a client
 
 # One-shot calls (sign + submit directly, no daemon needed)
-pnpm exec sui-shim call register-as `
-  --isd-as-id 1 `
-  --set-active
+AS registration itself goes through the auth-server (step 3). The other steps can be run directly; see `setup.sh`.
 
-pnpm exec sui-shim call register-seller --save
+pnpm exec sui-shim call register-seller --set-active
 
 pnpm exec sui-shim call create-interface `
   --interface-id 1 `
+  --save
 
 pnpm exec sui-shim call create-listing `
---interface-object-id <id> `
---interface-type 0 `
+--ingress-id 1 `
 --bandwidth 100 `
 --start-time 1000 `
 --exp-time 2000 `
 --time-granularity 1 `
 --min-bandwidth 1 `
---price 1 
+--price 1
 
 pnpm exec sui-shim call list-listings `
---isd-as-id 1
+--isd-as-id 1-ff00:0:111 `
 --interface-id 1
 
-
 pnpm exec sui-shim call buy-and-take `
---interface-object-id <id> `
 --listing-id <id> `
 --start-time 1200 `
 --exp-time 1800 `
 --bandwidth 10 `
 --max-price 100000
+
+pnpm exec sui-shim call redeem `
+--ingress-asset-id <id> `
+--egress-asset-id <id>
+
+pnpm exec sui-shim reservations list
 
 # proto
 
