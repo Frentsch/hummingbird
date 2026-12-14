@@ -70,6 +70,28 @@ async function readAssets(state: AppState, ids: string[]): Promise<{ id: string;
 }
 
 /**
+ * Check an asset against the redemption limits the AS enforces (API spec): bandwidth and
+ * duration within the asset's bounds, and a duration that is a multiple of its time
+ * granularity. Checking before the redeem transaction gives a clear error and spares the
+ * buyer a transaction the AS would reject. Returns the problem, or undefined.
+ */
+function redemptionLimitProblem(asset: HummingbirdAsset): string | undefined {
+  const duration = asset.expTime - asset.startTime;
+  if (asset.bandwidth < BigInt(asset.minBandwidth) || asset.bandwidth > BigInt(asset.maxBandwidth))
+    return `bandwidth ${asset.bandwidth} kbps is outside the redeemable range ${asset.minBandwidth}-${asset.maxBandwidth} kbps`;
+  if (duration < BigInt(asset.timeMinDuration) || duration > BigInt(asset.timeMaxDuration))
+    return `duration ${duration} s is outside the redeemable range ${asset.timeMinDuration}-${asset.timeMaxDuration} s`;
+  if (asset.timeGranularity > 0n && duration % asset.timeGranularity !== 0n)
+    return `duration ${duration} s is not a multiple of the time granularity ${asset.timeGranularity} s`;
+  return undefined;
+}
+
+function checkRedeemable(label: string, asset: HummingbirdAsset): void {
+  const problem = redemptionLimitProblem(asset);
+  if (problem) throw new ConnectError(`Cannot redeem ${label}: ${problem}`, Code.FailedPrecondition);
+}
+
+/**
  * Order `found` to follow `wanted`: each wanted entry takes the first unused entry it matches.
  * Identical entries are interchangeable, so their order does not matter. Entries nothing
  * matched are appended rather than dropped, so the caller still learns about every asset.
@@ -494,6 +516,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         const interfacePairAssetId = bytesToSuiHex(interfacePairId);
         const asset = await state.client.getObject({objectId: interfacePairAssetId, include: {json: true}});
         const pairAsset = getHummingbirdAsset(asset);
+        checkRedeemable('interface-pair asset', pairAsset);
         reservation.ia = pairAsset.isdAsId;
         reservation.startsAt = pairAsset.startTime;
         reservation.stopsAt     = pairAsset.expTime;
@@ -521,6 +544,14 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           
           // Interface ID 0 is valid (reservations starting or ending in this AS), so test for null.
           if(ingressIfId === null || egressIfId === null) throw new ConnectError("Asset Mismatch. Ingress asset must have ingress id set. Egress asset must have egress id set", Code.FailedPrecondition);
+          // The contract requires both halves to describe the same reservation.
+          if (ingressAsset.isdAsId !== egressAsset.isdAsId || ingressAsset.issuer !== egressAsset.issuer
+              || ingressAsset.startTime !== egressAsset.startTime || ingressAsset.expTime !== egressAsset.expTime
+              || ingressAsset.bandwidth !== egressAsset.bandwidth) {
+            throw new ConnectError("Asset Mismatch. Ingress and egress asset must have the same AS, interval and bandwidth", Code.FailedPrecondition);
+          }
+          checkRedeemable('ingress asset', ingressAsset);
+          checkRedeemable('egress asset', egressAsset);
           
           tx = buildRedeem({ packageId: state.config.sui.packageId, ingressAssetId: ingressId, egressAssetId: egressId, publicKey });
           reservation.ingressId = ingressIfId;
