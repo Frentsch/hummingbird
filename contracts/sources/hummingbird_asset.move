@@ -213,27 +213,26 @@ module hummingbird::hummingbird_asset {
         upper
     }
 
-    /// Fuse two assets in time (contiguous windows, same interface).
+    /// Fuse two assets in time (contiguous windows, same interface, identical bandwidth).
     public fun fuse_time(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
         assert!(is_same_interface(first, &second), EWrongInterfaceFuse);
         assert!(
             are_consecutive(first, &second),
             ENonOverlappingAssets
         );
+        // Combining different bandwidths would silently drop the difference.
+        assert!(first.bandwidth == second.bandwidth, EInvalidBandwidth);
 
         let HummingbirdAsset {
             id: sid, isd_as_id: _, if_ingress_id: _, if_egress_id: _,
-            bandwidth: sbw, start_time: sst, exp_time: set, router_only: sro, 
-            time_granularity: _, time_min_duration: _, time_max_duration: _,
+            bandwidth: _, start_time: sst, exp_time: set, router_only: sro,
+            time_granularity: sgran, time_min_duration: smindur, time_max_duration: smaxdur,
             bandwidth_min: smin, bandwidth_max: smax, issuer: _,
         } = second;
         object::delete(sid);
         first.start_time = u64::min(first.start_time, sst);
         first.exp_time   = u64::max(first.exp_time, set);
-        first.bandwidth  = u32::min(first.bandwidth, sbw);
-        first.bandwidth_min = u32::max(first.bandwidth_min, smin);
-        first.bandwidth_max = u32::min(first.bandwidth_max, smax );
-        first.router_only = first.router_only || sro;
+        combine_redemption_bounds(first, sgran, smindur, smaxdur, smin, smax, sro);
     }
 
     /// Fuse two assets in bandwidth (identical time windows, same interface).
@@ -243,15 +242,14 @@ module hummingbird::hummingbird_asset {
         let HummingbirdAsset {
             id: sid, isd_as_id: _, if_ingress_id: _, if_egress_id: _,
             bandwidth: sbw, start_time: sst, exp_time: set, router_only: sro,
-            time_granularity: _, time_min_duration: _, time_max_duration: _, bandwidth_min: smin, bandwidth_max: smax, issuer: _,
+            time_granularity: sgran, time_min_duration: smindur, time_max_duration: smaxdur,
+            bandwidth_min: smin, bandwidth_max: smax, issuer: _,
         } = second;
         object::delete(sid);
         first.start_time = u64::max(first.start_time, sst);
         first.exp_time   = u64::min(first.exp_time, set);
         first.bandwidth  = first.bandwidth + sbw;
-        first.bandwidth_min = u32::max(first.bandwidth_min, smin);
-        first.bandwidth_max = u32::min(first.bandwidth_max, smax);
-        first.router_only = first.router_only || sro;
+        combine_redemption_bounds(first, sgran, smindur, smaxdur, smin, smax, sro);
     }
 
     public fun fuse_assets(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
@@ -366,6 +364,37 @@ module hummingbird::hummingbird_asset {
 
     // --- Private helpers ---
 
+    /// Combine the redemption bounds of a fused asset as the API spec defines: the stricter
+    /// of each bound, the least common multiple of the time granularities, and router_only
+    /// if either asset has it.
+    fun combine_redemption_bounds(
+        first: &mut HummingbirdAsset,
+        time_granularity: u64,
+        time_min_duration: u64,
+        time_max_duration: u64,
+        bandwidth_min: u32,
+        bandwidth_max: u32,
+        router_only: bool,
+    ) {
+        first.time_granularity  = lcm(first.time_granularity, time_granularity);
+        first.time_min_duration = u64::max(first.time_min_duration, time_min_duration);
+        first.time_max_duration = u64::min(first.time_max_duration, time_max_duration);
+        first.bandwidth_min = u32::max(first.bandwidth_min, bandwidth_min);
+        first.bandwidth_max = u32::min(first.bandwidth_max, bandwidth_max);
+        first.router_only = first.router_only || router_only;
+    }
+
+    /// Least common multiple; issue() guarantees granularities are positive.
+    fun lcm(a: u64, b: u64): u64 {
+        let (mut x, mut y) = (a, b);
+        while (y != 0) {
+            let r = x % y;
+            x = y;
+            y = r;
+        };
+        a / x * b
+    }
+
     fun is_same_interface(a: &HummingbirdAsset, b: &HummingbirdAsset): bool {
         a.isd_as_id == b.isd_as_id
             && a.if_ingress_id == b.if_ingress_id
@@ -379,5 +408,51 @@ module hummingbird::hummingbird_asset {
 
     fun are_consecutive(a: &HummingbirdAsset, b: &HummingbirdAsset): bool {
         a.exp_time == b.start_time || a.start_time == b.exp_time
+    }
+
+    // --- Tests ---
+
+    #[test_only]
+    fun new_for_testing(
+        bandwidth: u32, start_time: u64, exp_time: u64, time_granularity: u64,
+        time_min_duration: u64, time_max_duration: u64, router_only: bool, ctx: &mut TxContext,
+    ): HummingbirdAsset {
+        HummingbirdAsset {
+            id: object::new(ctx), isd_as_id: 1, if_ingress_id: option::some(1), if_egress_id: option::none(),
+            bandwidth, start_time, exp_time, router_only, time_granularity, time_min_duration,
+            time_max_duration, bandwidth_min: 10, bandwidth_max: 1000, issuer: @0xA,
+        }
+    }
+
+    #[test]
+    fun fuse_time_combines_bounds() {
+        let ctx = &mut tx_context::dummy();
+        let mut a = new_for_testing(100, 0, 600, 4, 120, 3600, false, ctx);
+        let b = new_for_testing(100, 600, 1200, 6, 60, 1800, true, ctx);
+        fuse_assets(&mut a, b);
+        assert!(a.start_time == 0 && a.exp_time == 1200 && a.bandwidth == 100);
+        assert!(a.time_granularity == 12 && a.time_min_duration == 120 && a.time_max_duration == 1800);
+        assert!(a.router_only);
+        destroy(a);
+    }
+
+    #[test]
+    fun fuse_bandwidth_combines_bounds() {
+        let ctx = &mut tx_context::dummy();
+        let mut a = new_for_testing(100, 0, 600, 10, 120, 3600, false, ctx);
+        let b = new_for_testing(50, 0, 600, 15, 300, 7200, false, ctx);
+        fuse_assets(&mut a, b);
+        assert!(a.bandwidth == 150 && a.time_granularity == 30);
+        assert!(a.time_min_duration == 300 && a.time_max_duration == 3600 && !a.router_only);
+        destroy(a);
+    }
+
+    #[test, expected_failure(abort_code = EInvalidBandwidth)]
+    fun fuse_time_rejects_different_bandwidth() {
+        let ctx = &mut tx_context::dummy();
+        let mut a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        let b = new_for_testing(50, 600, 1200, 60, 120, 3600, false, ctx);
+        fuse_assets(&mut a, b);
+        destroy(a);
     }
 }
