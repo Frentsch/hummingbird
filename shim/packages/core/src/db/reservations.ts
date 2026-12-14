@@ -11,7 +11,10 @@ export interface ReservationRow {
   bw: number;
   startsAt: bigint;
   stopsAt: bigint;
-  ak: string;
+  /** Hummingbird dataplane encoding of the reserved bandwidth, as delivered by the AS. */
+  bwEncoding: number;
+  /** Authentication key, raw bytes as delivered by the AS. */
+  ak: Uint8Array<ArrayBuffer>;
 }
 
 export interface ReservationFilter {
@@ -36,13 +39,20 @@ export function ensureReservationSchema(db: SqliteDb) {
       bw         INTEGER NOT NULL,
       starts_at  INTEGER NOT NULL,
       stops_at   INTEGER NOT NULL,
-      ak         TEXT    NOT NULL
+      ak         BLOB    NOT NULL,
+      bw_encoding INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_res_id  ON reservations(res_id);
     CREATE INDEX IF NOT EXISTS idx_ia      ON reservations(ia);
     CREATE INDEX IF NOT EXISTS idx_ingress ON reservations(ingress_id);
     CREATE INDEX IF NOT EXISTS idx_egress  ON reservations(egress_id);
   `);
+  // Databases created before bw_encoding existed: add the column. Their rows keep
+  // encoding 0, which was never stored for them.
+  const columns = db.prepare(`PRAGMA table_info(reservations)`).all() as { name: string }[];
+  if (!columns.some(c => c.name === 'bw_encoding')) {
+    db.exec(`ALTER TABLE reservations ADD COLUMN bw_encoding INTEGER NOT NULL DEFAULT 0`);
+  }
 }
 
 export function insertReservation(
@@ -50,8 +60,8 @@ export function insertReservation(
   row: Omit<ReservationRow, 'key'>,
 ): void {
   db.prepare(`
-    INSERT INTO reservations (res_id, ia, ingress_id, egress_id, bw, starts_at, stops_at, ak)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO reservations (res_id, ia, ingress_id, egress_id, bw, starts_at, stops_at, ak, bw_encoding)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     row.resId,
     row.ia,
@@ -60,7 +70,8 @@ export function insertReservation(
     row.bw,
     row.startsAt,
     row.stopsAt,
-    row.ak,
+    Buffer.from(row.ak),
+    row.bwEncoding,
   );
 }
 
@@ -73,7 +84,9 @@ interface RawRow {
   bw: number;
   starts_at: bigint;
   stops_at: bigint;
-  ak: string;
+  // Buffer for rows written as BLOB; string for rows from databases that stored the AK as TEXT.
+  ak: Buffer | string;
+  bw_encoding: bigint;
 }
 
 export function queryReservations(
@@ -103,6 +116,7 @@ export function queryReservations(
     bw:        Number(r.bw),
     startsAt:  r.starts_at,
     stopsAt:   r.stops_at,
-    ak:        r.ak,
+    bwEncoding: Number(r.bw_encoding),
+    ak:        typeof r.ak === 'string' ? new TextEncoder().encode(r.ak) : new Uint8Array(r.ak),
   }));
 }

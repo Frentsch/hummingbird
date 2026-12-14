@@ -49,7 +49,6 @@ import {
 import type { ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
 import { bytesToSuiHex, ListingToQueryAsset, suiHexToBytes, SuiToRpcAsset } from '../helpers.js';
-import { TextEncoder } from 'node:util';
 
 const API_MAJOR_VERSION = 0;
 const API_MINOR_VERSION = 1;
@@ -465,16 +464,16 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           }
 
           console.log(`received delivery of reservation ${delivery.resId}`);
-          const authKey = await openSealed(state.authKeypair,delivery.encryptedReservation);
-          const authenticationKey = new TextDecoder().decode(authKey);
-          console.log(authenticationKey);
+          // The AK is raw key material (16 random bytes for a real AS): keep it as bytes.
+          const authenticationKey = new Uint8Array(await openSealed(state.authKeypair,delivery.encryptedReservation));
           reservation.resId = delivery.resId;
           reservation.bw = delivery.bwRounded;
+          reservation.bwEncoding = delivery.bwDataplaneEncoding;
           reservation.ak = authenticationKey;
           insertReservation(state.db, reservation as ReservationRow);
 
           return new RedeemAssetResponse({
-            authenticationKey: new TextEncoder().encode(authenticationKey),
+            authenticationKey,
             reservationId: delivery.resId,
             bandwidthRounded: delivery.bwRounded,
             bwDataplaneEncoding: delivery.bwDataplaneEncoding,
@@ -510,7 +509,8 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           bandwidth:        r.bw,
           startsAt:  new Timestamp({ seconds: r.startsAt }),
           stopsAt:   new Timestamp({ seconds: r.stopsAt }),
-          authenticationKey:        new TextEncoder().encode(r.ak),
+          dataplaneEncoding: r.bwEncoding,
+          authenticationKey: r.ak,
         })),
       });
     },
