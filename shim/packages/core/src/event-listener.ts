@@ -8,8 +8,9 @@ export type RedeemRequestHandler = (request: RedeemRequestReceived) => void;
 const RECONNECT_INITIAL_MS = 2_000;
 const RECONNECT_MAX_MS = 30_000;
 // Catching up replays old requests. The contract decides whether one can still be accepted;
-// this only skips those that ended long ago, with some room for clock differences.
-const STALE_REQUEST_MS = 60_000;
+// this skips those that surely can't, with some room for clock differences. Trying them all
+// would take up the time of the requests that still can.
+const STALE_REQUEST_MS = 5_000;
 
 /** Reports the redeem requests addressed to this AS. A request can be reported twice. */
 export class EventListener {
@@ -45,10 +46,10 @@ export class EventListener {
     this.#stopped = true;
   }
 
-  #handle(eventType: string | undefined, bytes: Uint8Array | undefined): void {
+  #handle(eventType: string | undefined, bytes: Uint8Array | undefined, skipStale: boolean): void {
     const event = decodeEscrowEvent(this.#packageId, eventType, bytes);
     if (event?.kind !== 'received' || event.issuer.toLowerCase() !== this.#myAddress) return;
-    if (event.reclaimableAtMs + STALE_REQUEST_MS < Date.now()) return;
+    if (skipStale && event.reclaimableAtMs + STALE_REQUEST_MS < Date.now()) return;
     this.#onRedeem(event);
   }
 
@@ -61,7 +62,7 @@ export class EventListener {
         after: this.#cursor,
         limit: 50,
       });
-      for (const event of page.events) this.#handle(event.eventType, event.bcs);
+      for (const event of page.events) this.#handle(event.eventType, event.bcs, true);
       if (page.endCursor) this.#cursor = page.endCursor;
       if (!page.hasNextPage) break;
     }
@@ -77,7 +78,7 @@ export class EventListener {
     for await (const { checkpoint } of stream.responses) {
       if (this.#stopped) return;
       for (const tx of checkpoint?.transactions ?? []) {
-        for (const event of tx.events?.events ?? []) this.#handle(event.eventType, event.contents?.value);
+        for (const event of tx.events?.events ?? []) this.#handle(event.eventType, event.contents?.value, false);
       }
     }
   }
