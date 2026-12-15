@@ -15,7 +15,7 @@ vi.mock('./escrow-events.js', async (original) => ({
   ...(await original<typeof import('./escrow-events.js')>()),
   findRedemptionOutcome,
 }));
-const { redeemFromAs } = await import('./redeem-flow.js');
+const { redeemFromAs, resumeRedemption } = await import('./redeem-flow.js');
 
 const PKG = '0x' + 'a'.repeat(64);
 const ID = '0x' + '1'.repeat(64);
@@ -37,7 +37,7 @@ const delivered: EscrowEvent = {
 };
 
 /** Replays the given events and records how long the flow waited for each of them. */
-function run(events: (EscrowEvent | undefined)[], timeoutMs = 1_000) {
+function replay(events: (EscrowEvent | undefined)[]) {
   const waits: number[] = [];
   const listener = {
     open: () => ({
@@ -46,6 +46,11 @@ function run(events: (EscrowEvent | undefined)[], timeoutMs = 1_000) {
       close: () => {},
     }),
   } as unknown as DeliveryListener;
+  return { listener, waits };
+}
+
+function run(events: (EscrowEvent | undefined)[], timeoutMs = 1_000) {
+  const { listener, waits } = replay(events);
   const result = redeemFromAs({
     client: {} as never, listener, signer: {} as never, packageId: PKG, tx: new Transaction(), timeoutMs,
   });
@@ -69,7 +74,7 @@ describe('decodeEscrowEvent', () => {
 
 describe('redeemFromAs', () => {
   it('returns the delivery and waits for the lock once accepted', async () => {
-    const { result, waits } = run([{ kind: 'accepted', requestObjectId: ID }, delivered]);
+    const { result, waits } = run([{ kind: 'accepted', requestObjectId: ID, reclaimableAtMs: 0 }, delivered]);
     await expect(result).resolves.toEqual(delivered);
     expect(waits).toEqual([40, 80]);
     expect(executeTransaction).toHaveBeenCalledTimes(1);
@@ -95,7 +100,7 @@ describe('redeemFromAs', () => {
 
   it('keeps waiting if the reclaim fails because the AS accepted at the last moment', async () => {
     executeTransaction.mockRejectedValueOnce(new Error('ENotReclaimable'));
-    const { result, waits } = run([undefined, { kind: 'accepted', requestObjectId: ID }, delivered]);
+    const { result, waits } = run([undefined, { kind: 'accepted', requestObjectId: ID, reclaimableAtMs: 0 }, delivered]);
     await expect(result).resolves.toEqual(delivered);
     expect(waits).toEqual([40, 1_000, 80]);
   });
@@ -105,5 +110,34 @@ describe('redeemFromAs', () => {
     const { result } = run([], 0);
     await expect(result).rejects.toThrow(RedemptionTimeoutError);
     await expect(result).rejects.toThrow(ID);
+  });
+});
+
+describe('resumeRedemption', () => {
+  const resume = (events: (EscrowEvent | undefined)[], reclaimableInMs: number) => {
+    executeTransaction.mockReset();
+    const { listener, waits } = replay(events);
+    const result = resumeRedemption({
+      client: {} as never, listener, signer: {} as never, packageId: PKG, timeoutMs: 1_000,
+      request: {
+        requestObjectId: ID, issuer: WALLET, buyer: WALLET, ia: 1n, ingressId: 0, egressId: 2, bandwidth: 100,
+        startTime: 10n, expTime: 20n, accepted: false, reclaimableAtMs: Date.now() + reclaimableInMs,
+      },
+    });
+    return { result, waits };
+  };
+
+  it('reclaims right away if the AS ran out of time', async () => {
+    const { result, waits } = resume([undefined], -5_000);
+    await expect(result).rejects.toThrow(/assets were returned/);
+    expect(waits).toEqual([0]);
+    expect(executeTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the delivery while the AS still has time', async () => {
+    const { result, waits } = resume([delivered], 5_000);
+    await expect(result).resolves.toEqual(delivered);
+    expect(waits[0]).toBeGreaterThan(4_000);
+    expect(executeTransaction).not.toHaveBeenCalled();
   });
 });

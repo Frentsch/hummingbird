@@ -16,6 +16,7 @@ import {
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
 import { handleRedeemRequest } from './rpc/handlers/redemption.js';
+import { recoverRedemptions } from './recovery.js';
 
 export async function startServer(configPath: string): Promise<void> {
   const config = await loadConfig(configPath);
@@ -48,6 +49,9 @@ export async function startServer(configPath: string): Promise<void> {
   const eventListener = new EventListener(client, grpcClient, config.sui.packageId, asSigner.getPublicKey().toSuiAddress(),
     (event) => handleRedeemRequest(state, event));
   eventListener.start();
+
+  // Before the RPC server accepts requests, so that every request found is from an earlier run.
+  await recoverRedemptions(state);
 
   const rpcHandler = connectNodeAdapter({
     routes: (router) => {

@@ -87,8 +87,12 @@ Redeeming puts the assets in escrow (a shared `RedeemRequest` object) until it e
      takes the assets back.
 
 `RedeemAsset` therefore returns a reservation, or an error after the assets were returned. If the buyer's shim stops
-in between, the assets stay in escrow: find the request with `call redeem-requests` and take them back with
-`call reclaim-assets`.
+in between, the assets stay in escrow. On the next start, the daemon looks for escrows of its buyer wallet, waits as
+long as the AS still has time, and then stores the reservation or takes the assets back. Without a daemon, find the
+request with `call redeem-requests` and take the assets back with `call reclaim-assets`.
+
+A `RedeemRequest` is a standalone object that no other object refers to. It is deleted when the escrow ends, so the
+open escrows are all live objects of that type, which is how the shim finds them.
 
 The AS's shim sends no delivery in the last 3 s of the lock. A delivery that loses against a reclaim aborts, but its
 content is public, so the buyer would have both the key and the assets. An AS answer that comes too late is dropped;
@@ -127,7 +131,7 @@ pnpm exec sui-shim call redeem `
 --ingress-asset-id <id> `
 --egress-asset-id <id>
 
-Only needed without a running daemon, or after one stopped during a redemption:
+Only needed without a daemon, which does all of this by itself:
 
 pnpm exec sui-shim call redeem-requests
 pnpm exec sui-shim call accept-redemption --redeem-request-id <id>

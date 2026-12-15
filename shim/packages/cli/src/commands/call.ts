@@ -515,7 +515,7 @@ export function makeCallCommand(): Command {
       const ctx = await makeCtx(opts.config);
 
       const own = [ctx.signer.toSuiAddress(), ctx.clientSigner.toSuiAddress()];
-      const requests = await listOpenRedeemRequests(ctx.client, ctx.config.sui.packageId,
+      const { requests } = await listOpenRedeemRequests(ctx.client, ctx.config.sui.packageId,
         r => own.includes(r.issuer) || own.includes(r.buyer));
 
       if (requests.length === 0) {
@@ -523,13 +523,14 @@ export function makeCallCommand(): Command {
         return;
       }
 
-      const COL = { objectId: 66, ingress: 10, egress: 10, bandwidth: 10, reclaimable: 24, buyer: 66};
+      const COL = { objectId: 66, ingress: 10, egress: 10, bandwidth: 10, accepted: 8, reclaimable: 24, buyer: 66};
       const header = [
         'Object ID'.padEnd(COL.objectId),
         'Ingress'.padEnd(COL.ingress),
         'Egress'.padEnd(COL.egress),
         'Bandwidth'.padEnd(COL.bandwidth),
-        'Accept before'.padEnd(COL.reclaimable),
+        'Accepted'.padEnd(COL.accepted),
+        'Reclaimable from'.padEnd(COL.reclaimable),
         'Buyer'.padEnd(COL.buyer),
       ].join(' | ');
       const separator = '-'.repeat(header.length);
@@ -543,6 +544,7 @@ export function makeCallCommand(): Command {
           String(r.ingressId).padEnd(COL.ingress),
           String(r.egressId).padEnd(COL.egress),
           String(r.bandwidth).padEnd(COL.bandwidth),
+          (r.accepted ? 'yes' : 'no').padEnd(COL.accepted),
           new Date(r.reclaimableAtMs).toISOString().padEnd(COL.reclaimable),
           r.buyer.padEnd(COL.buyer),
         ].join(' | '));
