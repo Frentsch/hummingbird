@@ -2,6 +2,8 @@ import type { TxResult } from "./execute.js";
 import { SuiTransactionError } from "./errors.js";
 import { deriveObjectID } from "@mysten/sui/utils";
 import { bcs } from "@mysten/sui/bcs";
+import type { SuiClientTypes } from "@mysten/sui/client";
+import type { SuiGraphQLClient } from "./sui-client.js";
 
 /** Parse a SCION ISD-AS string (e.g. "1-ff00:0:110") into a u64 bigint. */
 export function isdAsIdToU64(ia: string): bigint {
@@ -31,6 +33,23 @@ export function extractCreatedObjectId(result: TxResult, objectType: string): st
     );
     if (!match) throw new SuiTransactionError(`No created object of type ${objectType} found`);
     return match.objectId;
+}
+
+/** All objects of a type owned by an address, with their JSON content. listOwnedObjects alone returns one page. */
+export async function listAllOwnedObjects(
+    client: SuiGraphQLClient,
+    owner: string,
+    type: string,
+): Promise<SuiClientTypes.Object<{ json: true }>[]> {
+    const objects: SuiClientTypes.Object<{ json: true }>[] = [];
+    let cursor: string | null = null;
+    while (true) {
+        const page: SuiClientTypes.ListOwnedObjectsResponse<{ json: true }> =
+            await client.listOwnedObjects({ owner, type, include: { json: true }, limit: 50, cursor });
+        objects.push(...page.objects);
+        if (!page.hasNextPage) return objects;
+        cursor = page.cursor;
+    }
 }
 
 export function getObjectType(packageId: string, module: string, type: string): string {

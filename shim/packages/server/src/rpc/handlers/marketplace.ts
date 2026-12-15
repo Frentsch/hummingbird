@@ -33,6 +33,7 @@ import {
   extractCreatedObjectId,
   getObjectFields,
   getAllListingsOf,
+  listAllOwnedObjects,
   getAllInterfacesOf,
   getAllRegistries,
   redeemFromAs,
@@ -328,13 +329,13 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       console.log("start asset search");
       var assets: SearchAsset[];
       if (_req.owned) {
-        const result = await state.client.listOwnedObjects({
-          owner: state.clientSigner.getPublicKey().toSuiAddress(),
-          type: getObjectType(state.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
-          include: { json: true },
-        });
+        const objects = await listAllOwnedObjects(
+          state.client,
+          state.clientSigner.getPublicKey().toSuiAddress(),
+          getObjectType(state.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
+        );
 
-        const ownedAssets: SearchAsset[] = result.objects
+        const ownedAssets: SearchAsset[] = objects
           .filter((obj: any) => obj.json != null)
           .map((obj: any) => SuiToRpcAsset(obj))
           .filter((asset: SearchAsset) => filterAsset(asset, _req));

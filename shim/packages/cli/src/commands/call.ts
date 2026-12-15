@@ -22,6 +22,7 @@ import {
   openDB,
   insertReservation,
   getObjectFields,
+  listAllOwnedObjects,
   getHummingbirdAsset,
   isdAsIdToU64,
   deriveRegistryId,
@@ -463,13 +464,13 @@ export function makeCallCommand(): Command {
     ).action(async (opts: { config: string; }) => {
       const ctx = await makeCtx(opts.config);
 
-      const result = await ctx.client.listOwnedObjects({
-        owner: ctx.clientSigner.toSuiAddress(),
-        type: getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
-        include: { json: true },
-      });
+      const objects = await listAllOwnedObjects(
+        ctx.client,
+        ctx.clientSigner.toSuiAddress(),
+        getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
+      );
 
-      if (result.objects.length === 0) {
+      if (objects.length === 0) {
         console.log("No objects found");
         return;
       }
@@ -489,7 +490,7 @@ export function makeCallCommand(): Command {
       console.log(header);
       console.log(separator);
 
-      result.objects.forEach((object) => {
+      objects.forEach((object) => {
         const fields = object.json as Record<string, unknown> ?? {};
         console.log([
           object.objectId.padEnd(COL.objectId),
