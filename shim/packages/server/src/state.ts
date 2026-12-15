@@ -11,6 +11,8 @@ export interface PendingRedemption {
   status: 'new' | 'accepting' | 'asked';
   /** Latest time (performance.now()) to send the delivery. Meaningful once accepted. */
   deliverBefore: number;
+  /** The accept transaction, which the delivery or rejection builds on. */
+  acceptDigest?: string;
 }
 
 export interface AppState {

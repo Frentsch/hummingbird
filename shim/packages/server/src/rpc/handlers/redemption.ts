@@ -73,6 +73,7 @@ async function acceptAndAsk(state: AppState, pending: PendingRedemption): Promis
     const result = await executeAsTx(state, buildAcceptRedemption(escrowParams(state, pending)));
     // The lock starts when the transaction executes, so counting from before it was sent is
     // safe and doesn't depend on this clock agreeing with the chain's.
+    pending.acceptDigest = result.digest;
     pending.deliverBefore = result.submittedAt + pending.acceptLockMs - DELIVERY_MARGIN_MS;
   } catch (err) {
     console.error(`[Redemption] ${pending.requestObjectId}: not accepted, the buyer can reclaim the assets:`, err);
@@ -111,7 +112,7 @@ async function handleResponse(state: AppState, res: RedeemAssetFromASResponse): 
       resId: BigInt(resInfo.reservationId),
       bwRounded: BigInt(resInfo.bandwithRounded),
       bwDataplaneEncoding: resInfo.bwDataplaneEncoding,
-    }), { submitBefore: pending.deliverBefore });
+    }), { submitBefore: pending.deliverBefore, dependsOn: pending.acceptDigest });
     console.log(`[Redemption] ${pending.requestObjectId}: delivered reservation ${resInfo.reservationId}`);
   } catch (err) {
     console.error(`[Redemption] ${pending.requestObjectId}: reservation ${resInfo.reservationId} was not delivered, but stays allocated at the AS:`, err);
@@ -121,7 +122,8 @@ async function handleResponse(state: AppState, res: RedeemAssetFromASResponse): 
 async function reject(state: AppState, pending: PendingRedemption, error: string): Promise<void> {
   console.warn(`[Redemption] ${pending.requestObjectId}: rejecting: ${error}`);
   try {
-    await executeAsTx(state, buildRejectRedemption({ ...escrowParams(state, pending), error: error.slice(0, MAX_ERROR_LENGTH) }));
+    await executeAsTx(state, buildRejectRedemption({ ...escrowParams(state, pending), error: error.slice(0, MAX_ERROR_LENGTH) }),
+      { dependsOn: pending.acceptDigest });
   } catch (err) {
     console.error(`[Redemption] ${pending.requestObjectId}: not rejected, the buyer can reclaim the assets:`, err);
   }
@@ -133,8 +135,10 @@ function escrowParams(state: AppState, pending: PendingRedemption) {
 
 // Uses gRPC because the GraphQL indexer may not know the request yet, and waiting for it would
 // use up much of the escrow's time limits. One attempt: a failed delivery must not be repeated.
+// Parallel, because the time limits of all open requests run at once; these transactions use
+// nothing but the shared escrow.
 function executeAsTx(state: AppState, tx: Transaction, options: ExecuteOptions = {}): Promise<TxResult> {
-  return executeTransaction(state.grpcClient, state.asSigner, tx, { ...options, attempts: 1, waitUntilVisible: false });
+  return executeTransaction(state.grpcClient, state.asSigner, tx, { ...options, attempts: 1, parallel: true, waitUntilVisible: false });
 }
 
 export function createRedemptionServiceImpl(state: AppState): Partial<ServiceImpl<typeof IRedemptionService>> {
