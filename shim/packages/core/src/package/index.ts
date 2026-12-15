@@ -21,7 +21,7 @@ export type { RedeemPairParams } from './redeem.js';
 export { buildAcceptRedemption, buildRejectRedemption, buildReclaimAssets } from './escrow.js';
 export type { RedeemRequestParams } from './escrow.js';
 
-export { buildDeliverReservation } from './deliverReservation.js';
+export { buildAcceptAndDeliver, buildDeliverReservation } from './deliverReservation.js';
 export type { DeliverReservationParams } from './deliverReservation.js';
 
 export { buildDelistAndTake, buildDelistAndDestroy } from './delistAndTake.js';

@@ -1,4 +1,5 @@
 import { Transaction } from '@mysten/sui/transactions';
+import { buildAcceptRedemption } from './escrow.js';
 import { moveTarget } from './manifest.js';
 
 export interface DeliverReservationParams {
@@ -12,6 +13,11 @@ export interface DeliverReservationParams {
 
 export function buildDeliverReservation(params: DeliverReservationParams): Transaction {
   const tx = new Transaction();
+  addDelivery(tx, params);
+  return tx;
+}
+
+function addDelivery(tx: Transaction, params: DeliverReservationParams): void {
   tx.moveCall({
     target: moveTarget(params.packageId, 'deliverReservation'),
     arguments: [
@@ -22,5 +28,14 @@ export function buildDeliverReservation(params: DeliverReservationParams): Trans
       tx.pure.u32(params.bwDataplaneEncoding),
     ],
   });
+}
+
+/**
+ * AS: accept the request and deliver at once. Only works within the accept window, during which the
+ * buyer can't reclaim the assets.
+ */
+export function buildAcceptAndDeliver(params: DeliverReservationParams): Transaction {
+  const tx = buildAcceptRedemption(params);
+  addDelivery(tx, params);
   return tx;
 }

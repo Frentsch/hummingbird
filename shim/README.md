@@ -77,12 +77,13 @@ Publish assets as the AS or buy assets as a client
 Redeeming puts the assets in escrow (a shared `RedeemRequest` object) until it ends in one of three ways:
 
 1. The buyer's shim sends `redeem`. The AS now has 10 s to accept (`ACCEPT_WINDOW_MS` in `hummingbird_asset.move`).
-2. The AS's shim sends `accept_redemption`, which locks the escrow for another 10 s (`ACCEPT_LOCK_MS`). It works
-   once per request. Only then does the shim ask the AS for a reservation, so the AS never allocates one for
-   assets that the buyer already took back.
+2. The AS's shim asks the AS for a reservation and sends `accept_redemption` together with the delivery in one
+   transaction. If the AS hasn't answered after 7 s, the shim sends `accept_redemption` on its own, which locks the
+   escrow for another 10 s (`ACCEPT_LOCK_MS`). Accepting works once per request.
 3. The escrow ends:
    - `deliver_reservation`: the buyer gets a `Reservation` object and the assets are destroyed.
-   - `reject_redemption`: the AS answered with an error, or not within about 7 s. The assets go back to the buyer.
+   - `reject_redemption`: the AS answered with an error, or not at all until 3 s before the
+     lock ended (about 14 s after `redeem`). The assets go back to the buyer.
    - `reclaim_assets`: the AS did not accept in time, or did not deliver before the lock ended. The buyer's shim
      takes the assets back.
 
@@ -94,7 +95,7 @@ request with `call redeem-requests` and take the assets back with `call reclaim-
 A `RedeemRequest` is a standalone object that no other object refers to. It is deleted when the escrow ends, so the
 open escrows are all live objects of that type, which is how the shim finds them.
 
-The AS's shim sends no delivery in the last 3 s of the lock. A delivery that loses against a reclaim aborts, but its
+The AS's shim sends no delivery in the last 3 s of the accept window or the lock. A delivery that loses against a reclaim aborts, but its
 content is public, so the buyer would have both the key and the assets. An AS answer that comes too late is dropped;
 the AS keeps that reservation allocated, because its protocol has no message to release one yet.
 

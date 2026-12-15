@@ -7,13 +7,20 @@ export interface PendingRedemption {
   publicKey: Uint8Array;
   req: RedeemAssetFromASRequest;
   acceptLockMs: number;
-  /** new: not accepted on chain yet; asked: accepted and sent to the AS. */
-  status: 'new' | 'accepting' | 'asked';
-  /** Latest time (performance.now()) to send the delivery. Meaningful once accepted. */
+  /** When (performance.now()) the request is accepted if the AS hasn't answered by then. */
+  acceptAt: number;
+  /** Latest time (performance.now()) to send the delivery. Later once the request is accepted. */
   deliverBefore: number;
+  /** The AS session that was asked for a reservation. */
+  askedIn?: AsSession;
+  /** Set once accepting started; resolves to whether it worked. */
+  accepted?: Promise<boolean>;
   /** The accept transaction, which the delivery or rejection builds on. */
   acceptDigest?: string;
 }
+
+/** Sends a request to the connected AS. */
+export type AsSession = (req: RedeemAssetFromASRequest) => void;
 
 export interface AppState {
   config: Config;

@@ -6,7 +6,7 @@ import { buildCreateListing } from './createListing.js';
 import { buildBuyAndTake } from './buyAndTake.js';
 import { buildRedeem } from './redeem.js';
 import { buildAcceptRedemption, buildReclaimAssets, buildRejectRedemption } from './escrow.js';
-import { buildDeliverReservation } from './deliverReservation.js';
+import { buildAcceptAndDeliver, buildDeliverReservation } from './deliverReservation.js';
 import { buildDelistAndTake } from './delistAndTake.js';
 
 const FAKE_OBJ = '0x' + '1'.repeat(64);
@@ -96,6 +96,9 @@ describe('transaction builders', () => {
     const params = { packageId: FAKE_PKG, redeemRequestId: FAKE_OBJ };
     const called = (tx: Transaction) => tx.getData().commands.map(c => c.MoveCall?.function);
     expect(called(buildAcceptRedemption(params))).toEqual(['accept_redemption']);
+    const delivery = { ...params, encryptedReservation: new Uint8Array([1]), resId: 1n, bwRounded: 1n, bwDataplaneEncoding: 0 };
+    expect(called(buildDeliverReservation(delivery))).toEqual(['deliver_reservation']);
+    expect(called(buildAcceptAndDeliver(delivery))).toEqual(['accept_redemption', 'deliver_reservation']);
     expect(called(buildReclaimAssets(params))).toEqual(['reclaim_assets']);
     expect(called(buildRejectRedemption({ ...params, error: 'no capacity' }))).toEqual(['reject_redemption']);
   });
