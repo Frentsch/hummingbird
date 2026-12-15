@@ -19,7 +19,7 @@ describe('CLI command structure', () => {
     expect(cmd).toBeDefined();
   });
 
-  it('program has call command with 10 subcommands', () => {
+  it('program has call command with 13 subcommands', () => {
     const prog = makeTestProgram();
     const call = prog.commands.find((c) => c.name() === 'call');
     expect(call).toBeDefined();
@@ -31,11 +31,14 @@ describe('CLI command structure', () => {
     expect(subNames).toContain('buy-and-take');
     expect(subNames).toContain('redeem');
     expect(subNames).toContain('deliver-reservation');
+    expect(subNames).toContain('accept-redemption');
+    expect(subNames).toContain('reject-redemption');
+    expect(subNames).toContain('reclaim-assets');
     expect(subNames).toContain('delist-and-take');
     expect(subNames).toContain('list-listings');
     expect(subNames).toContain('owned-assets');
     expect(subNames).toContain('redeem-requests');
-    expect(subNames).toHaveLength(10);
+    expect(subNames).toHaveLength(13);
   });
 
   it('program has keys command with list subcommand', () => {

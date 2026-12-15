@@ -31,3 +31,16 @@ export class SuiTransactionError extends ShimError {
     super(message, options);
   }
 }
+
+/** The AS declined to create a reservation; the assets were returned to the buyer. */
+export class RedemptionRejectedError extends ShimError {
+  constructor(public readonly asError: string) {
+    super(`The AS rejected the redemption, the assets were returned: ${asError}`);
+  }
+}
+
+/** The AS did not deliver a reservation in time. */
+export class RedemptionTimeoutError extends ShimError {}
+
+/** The transaction was not sent, because ExecuteOptions.submitBefore had passed. */
+export class SubmitDeadlineError extends ShimError {}

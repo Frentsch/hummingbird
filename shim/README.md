@@ -60,6 +60,8 @@ It connects to the shim on `market.grpcPort` of the config in `SHIM_CONFIG` (def
 cd shim
 pnpm --filter @sui-shim/mock-as start
 
+`MOCK_AS_DELAY_MS=8000` makes it answer late and `MOCK_AS_ERROR="no capacity"` makes it answer with an error.
+
 ## 3. Register AS
 ./marketplace_client --register
 Currently requires the AS certificate to be stored in auth-server/data/certs for verification.
@@ -70,6 +72,27 @@ Note that the jwt tokens returned are not needed since the local shim holds all 
 marketplace_client/main.go
 marketplace is located at http://localhost:9091
 Publish assets as the AS or buy assets as a client
+
+# Redemption
+Redeeming puts the assets in escrow (a shared `RedeemRequest` object) until it ends in one of three ways:
+
+1. The buyer's shim sends `redeem`. The AS now has 10 s to accept (`ACCEPT_WINDOW_MS` in `hummingbird_asset.move`).
+2. The AS's shim sends `accept_redemption`, which locks the escrow for another 10 s (`ACCEPT_LOCK_MS`). It works
+   once per request. Only then does the shim ask the AS for a reservation, so the AS never allocates one for
+   assets that the buyer already took back.
+3. The escrow ends:
+   - `deliver_reservation`: the buyer gets the reservation and the assets are destroyed.
+   - `reject_redemption`: the AS answered with an error, or not within about 7 s. The assets go back to the buyer.
+   - `reclaim_assets`: the AS did not accept in time, or did not deliver before the lock ended. The buyer's shim
+     takes the assets back.
+
+`RedeemAsset` therefore returns a reservation, or an error after the assets were returned. If the buyer's shim stops
+in between, the assets stay in escrow: find the request with `call redeem-requests` and take them back with
+`call reclaim-assets`.
+
+The AS's shim sends no delivery in the last 3 s of the lock. A delivery that loses against a reclaim aborts, but its
+content is public, so the buyer would have both the key and the assets. An AS answer that comes too late is dropped;
+the AS keeps that reservation allocated, because its protocol has no message to release one yet.
 
 # One-shot calls (sign + submit directly, no daemon needed)
 AS registration itself goes through the auth-server (step 3). The other steps can be run directly; see `setup.sh`.
@@ -103,6 +126,13 @@ pnpm exec sui-shim call buy-and-take `
 pnpm exec sui-shim call redeem `
 --ingress-asset-id <id> `
 --egress-asset-id <id>
+
+Only needed without a running daemon, or after one stopped during a redemption:
+
+pnpm exec sui-shim call redeem-requests
+pnpm exec sui-shim call accept-redemption --redeem-request-id <id>
+pnpm exec sui-shim call reject-redemption --redeem-request-id <id> --error <text>
+pnpm exec sui-shim call reclaim-assets --redeem-request-id <id>
 
 pnpm exec sui-shim reservations list
 

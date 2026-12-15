@@ -6,6 +6,11 @@ import {
   buildBuyAndTake,
   buildRedeem,
   buildDeliverReservation,
+  buildAcceptRedemption,
+  buildRejectRedemption,
+  buildReclaimAssets,
+  redeemFromAs,
+  listOpenRedeemRequests,
   buildDelistAndTake,
   DEFAULT_COIN_TYPE,
   extractCreatedObjectId,
@@ -266,30 +271,20 @@ export function makeCallCommand(): Command {
         }
 
         const grpcClient = createSuiGrpcClient(ctx.config.sui.network, ctx.config.sui.grpcUrl);
-        const pending = new DeliveryListener(grpcClient).waitForDelivery(
-          authKeypair.publicKey,
-          ctx.config.sui.packageId,
-          ctx.config.client.timeoutSecs * 1000,
-        );
-        let delivery;
-        try {
-          await pending.ready;
-          await runTx(
-            ctx,
-            buildRedeem({
-              packageId: ctx.config.sui.packageId,
-              ingressAssetId: opts.ingressAssetId,
-              egressAssetId: opts.egressAssetId,
-              publicKey: authKeypair.publicKey,
-            }),
-            ctx.clientSigner,
-          );
-          console.log('Waiting for AS to deliver reservation…');
-          delivery = await pending.delivery;
-        } catch (err) {
-          pending.cancel();
-          throw err;
-        }
+        console.log('Redeeming and waiting for the AS to deliver the reservation…');
+        const delivery = await redeemFromAs({
+          client: ctx.client,
+          listener: new DeliveryListener(grpcClient),
+          signer: ctx.clientSigner,
+          packageId: ctx.config.sui.packageId,
+          tx: buildRedeem({
+            packageId: ctx.config.sui.packageId,
+            ingressAssetId: opts.ingressAssetId,
+            egressAssetId: opts.egressAssetId,
+            publicKey: authKeypair.publicKey,
+          }),
+          timeoutMs: ctx.config.client.timeoutSecs * 1000,
+        });
 
         const ak = new Uint8Array(await openSealed(authKeypair, delivery.encryptedReservation));
 
@@ -316,11 +311,48 @@ export function makeCallCommand(): Command {
     ),
   );
 
+  // accept-redemption
+  call.addCommand(
+    configOpt(
+      new Command('accept-redemption')
+        .description('Accept a redeem request as the AS, so that the buyer cannot reclaim the assets for now')
+        .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID'),
+    ).action(async (opts: { config: string; redeemRequestId: string }) => {
+      const ctx = await makeCtx(opts.config);
+      await runTx(ctx, buildAcceptRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId }));
+    }),
+  );
+
+  // reject-redemption
+  call.addCommand(
+    configOpt(
+      new Command('reject-redemption')
+        .description('Decline a redeem request as the AS, which returns the assets to the buyer')
+        .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID')
+        .requiredOption('--error <text>', 'Reason shown to the buyer'),
+    ).action(async (opts: { config: string; redeemRequestId: string; error: string }) => {
+      const ctx = await makeCtx(opts.config);
+      await runTx(ctx, buildRejectRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId, error: opts.error }));
+    }),
+  );
+
+  // reclaim-assets
+  call.addCommand(
+    configOpt(
+      new Command('reclaim-assets')
+        .description('Take the assets back from a redeem request that the AS did not answer in time (buyer wallet)')
+        .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID'),
+    ).action(async (opts: { config: string; redeemRequestId: string }) => {
+      const ctx = await makeCtx(opts.config);
+      await runTx(ctx, buildReclaimAssets({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId }), ctx.clientSigner);
+    }),
+  );
+
   // deliver-reservation
   call.addCommand(
     configOpt(
       new Command('deliver-reservation')
-        .description('Deliver an encrypted reservation to a pending redeem request')
+        .description('Deliver an encrypted reservation to an accepted redeem request')
         .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID')
         .requiredOption('--encrypted-reservation <hex>', 'Encrypted reservation bytes as hex')
         .requiredOption('--res-id <id>', 'Per AS Reservation Id')
@@ -477,27 +509,26 @@ export function makeCallCommand(): Command {
   call.addCommand(
     configOpt(
       new Command('redeem-requests')
-        .description('Show pending redemption requests'),
+        .description('Show redeem requests in escrow that this AS should answer or this buyer opened'),
     ).action(async (opts: { config: string; }) => {
       const ctx = await makeCtx(opts.config);
 
-      const result = await ctx.client.listOwnedObjects({
-        owner: getDefaultAddress(ctx),
-        type: getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "RedeemRequest"),
-        include: { json: true },
-      });
+      const own = [ctx.signer.toSuiAddress(), ctx.clientSigner.toSuiAddress()];
+      const requests = await listOpenRedeemRequests(ctx.client, ctx.config.sui.packageId,
+        r => own.includes(r.issuer) || own.includes(r.buyer));
 
-      if (result.objects.length === 0) {
+      if (requests.length === 0) {
         console.log("No objects found");
         return;
       }
 
-      const COL = { objectId: 66, ingressAsset: 20, egressAsset: 20, publicKey: 20, buyer: 66};
+      const COL = { objectId: 66, ingress: 10, egress: 10, bandwidth: 10, reclaimable: 24, buyer: 66};
       const header = [
         'Object ID'.padEnd(COL.objectId),
-        'Ingress Asset'.padEnd(COL.ingressAsset),
-        'Egress Asset'.padEnd(COL.egressAsset),
-        'Public Key'.padEnd(COL.publicKey),
+        'Ingress'.padEnd(COL.ingress),
+        'Egress'.padEnd(COL.egress),
+        'Bandwidth'.padEnd(COL.bandwidth),
+        'Accept before'.padEnd(COL.reclaimable),
         'Buyer'.padEnd(COL.buyer),
       ].join(' | ');
       const separator = '-'.repeat(header.length);
@@ -505,14 +536,14 @@ export function makeCallCommand(): Command {
       console.log(header);
       console.log(separator);
 
-      result.objects.forEach((object) => {
-        const fields = object.json as Record<string, unknown> ?? {};
+      requests.forEach((r) => {
         console.log([
-          object.objectId.padEnd(COL.objectId),
-          String(fields.ingress_asset ?? '?').padEnd(COL.ingressAsset),
-          String(fields.egress_asset ?? '?').padEnd(COL.egressAsset),
-          String(fields.public_key ?? '?').padEnd(COL.publicKey),
-          String(fields.buyer ?? '?').padEnd(COL.buyer),
+          r.requestObjectId.padEnd(COL.objectId),
+          String(r.ingressId).padEnd(COL.ingress),
+          String(r.egressId).padEnd(COL.egress),
+          String(r.bandwidth).padEnd(COL.bandwidth),
+          new Date(r.reclaimableAtMs).toISOString().padEnd(COL.reclaimable),
+          r.buyer.padEnd(COL.buyer),
         ].join(' | '));
       });
       console.log(separator);

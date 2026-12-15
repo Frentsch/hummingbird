@@ -72,6 +72,24 @@ export const OPERATIONS = {
     fn: 'redeem_pair',
     typeArgCount: 0,
   },
+  acceptRedemption: {
+    name: 'acceptRedemption',
+    module: 'hummingbird_asset',
+    fn: 'accept_redemption',
+    typeArgCount: 0,
+  },
+  rejectRedemption: {
+    name: 'rejectRedemption',
+    module: 'hummingbird_asset',
+    fn: 'reject_redemption',
+    typeArgCount: 0,
+  },
+  reclaimAssets: {
+    name: 'reclaimAssets',
+    module: 'hummingbird_asset',
+    fn: 'reclaim_assets',
+    typeArgCount: 0,
+  },
   deliverReservation: {
     name: 'deliverReservation',
     module: 'hummingbird_asset',

@@ -22,6 +22,7 @@ export function buildRedeem(params: RedeemParams): Transaction {
       tx.object(params.ingressAssetId),
       tx.object(params.egressAssetId),
       tx.pure.vector('u8', Array.from(params.publicKey)),
+      tx.object.clock(),
     ],
   });
   return tx;
@@ -34,6 +35,7 @@ export function buildRedeemPair(params: RedeemPairParams): Transaction {
       arguments: [
         tx.object(params.interfacePairId),
         tx.pure.vector('u8', Array.from(params.publicKey)),
+        tx.object.clock(),
       ],
   });
   return tx;

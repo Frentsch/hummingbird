@@ -13,12 +13,9 @@ import {
   openDB,
   loadOrCreateEncryptionKeypair,
 } from '@sui-shim/core';
-import type { RedeemEvent } from '@sui-shim/core';
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
-import { pushRedeemRequest } from './rpc/handlers/redemption.js';
-import { RedeemAssetFromASRequest } from './rpc/gen/hummingbird/v1/redemption_pb.js';
-import { Timestamp } from '@bufbuild/protobuf';
+import { handleRedeemRequest } from './rpc/handlers/redemption.js';
 
 export async function startServer(configPath: string): Promise<void> {
   const config = await loadConfig(configPath);
@@ -37,6 +34,7 @@ export async function startServer(configPath: string): Promise<void> {
     config,
     configPath,
     client,
+    grpcClient,
     asSigner,
     clientSigner,
     authKeypair,
@@ -47,26 +45,8 @@ export async function startServer(configPath: string): Promise<void> {
     authServerUrl: config.market.authServerUrl,
   };
 
-
-  const onRedeem = (ev: RedeemEvent) => {
-    const req = new RedeemAssetFromASRequest({
-      ingressId: parseInt(ev.ingressAssetId, 16),
-      egressId: parseInt(ev.egressAssetId, 16),
-      bandwidth: ev.bandwidth,
-      startsAt: new Timestamp({ seconds: ev.startTime }),
-      stopsAt: new Timestamp({ seconds: ev.expTime }),
-      requestId: BigInt(ev.requestId.toString()),
-    });
-    state.pendingRedemptions.set(ev.requestId, {
-      requestObjectId: ev.requestObjectId,
-      publicKey: ev.publicKey,
-      req,
-      lastSentAt: Date.now(),
-    });
-    pushRedeemRequest(req);
-  };
-  
-  const eventListener = new EventListener(client, grpcClient, config.sui.packageId, asSigner.getPublicKey().toSuiAddress(), onRedeem);
+  const eventListener = new EventListener(client, grpcClient, config.sui.packageId, asSigner.getPublicKey().toSuiAddress(),
+    (event) => handleRedeemRequest(state, event));
   eventListener.start();
 
   const rpcHandler = connectNodeAdapter({

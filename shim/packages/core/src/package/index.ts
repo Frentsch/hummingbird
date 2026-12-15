@@ -18,6 +18,9 @@ export type { RedeemParams } from './redeem.js';
 export { buildRedeemPair } from './redeem.js';
 export type { RedeemPairParams } from './redeem.js';
 
+export { buildAcceptRedemption, buildRejectRedemption, buildReclaimAssets } from './escrow.js';
+export type { RedeemRequestParams } from './escrow.js';
+
 export { buildDeliverReservation } from './deliverReservation.js';
 export type { DeliverReservationParams } from './deliverReservation.js';
 

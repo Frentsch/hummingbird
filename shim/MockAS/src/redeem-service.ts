@@ -33,30 +33,44 @@ async function connectRedeemService(grpcPort: number): Promise<void> {
   });
   const client = createClient(RedemptionService, transport);
 
+  // For testing the redemption escrow: answer late, or with an error.
+  const delayMs = Number(process.env.MOCK_AS_DELAY_MS ?? 0);
+  const error = process.env.MOCK_AS_ERROR;
+
   let resId = 0;
-  let deliverRequest: ((req: RedeemAssetFromASRequest | null) => void) | null = null;
+  const responses: RedeemAssetFromASResponse[] = [new RedeemAssetFromASResponse({})];
+  let wake: (() => void) | null = null;
+  let closed = false;
 
   async function* outgoing(): AsyncIterable<RedeemAssetFromASResponse> {
-    yield new RedeemAssetFromASResponse({});
-    while (true) {
-      const req = await new Promise<RedeemAssetFromASRequest | null>(resolve => {
-        deliverRequest = resolve;
-      });
-      if (req === null) return;
-      console.log(`[RedeemService] sending response for ${req.requestId}`)
-      yield new RedeemAssetFromASResponse({
-        requestId: req.requestId,
-        result: {
-          case: "resInfo",
-          value: new ReservationInfo({
-          reservationId: resId++,
-          bandwithRounded: req.bandwidth,
-          bwDataplaneEncoding: 0xff,
-          authenticationKey: new TextEncoder().encode('plaintext-ak'),
-          })
+    while (!closed) {
+      const res = responses.shift();
+      if (res) {
+        yield res;
+        continue;
       }
-    });
+      await new Promise<void>(resolve => { wake = resolve; });
     }
+  }
+
+  async function answer(req: RedeemAssetFromASRequest): Promise<void> {
+    if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+    console.log(`[RedeemService] sending response for ${req.requestId}`);
+    responses.push(new RedeemAssetFromASResponse({
+      requestId: req.requestId,
+      result: error
+        ? { case: 'error', value: error }
+        : {
+            case: 'resInfo',
+            value: new ReservationInfo({
+              reservationId: resId++,
+              bandwithRounded: req.bandwidth,
+              bwDataplaneEncoding: 0xff,
+              authenticationKey: new TextEncoder().encode('plaintext-ak'),
+            }),
+          },
+    }));
+    wake?.();
   }
 
   const redeemBiDi = client.redeemASAsset as unknown as (
@@ -66,9 +80,10 @@ async function connectRedeemService(grpcPort: number): Promise<void> {
   try {
     for await (const req of redeemBiDi(outgoing())) {
       console.log(`[RedeemService] handling request ${req.requestId}`);
-      (deliverRequest as ((req: RedeemAssetFromASRequest | null) => void) | null)?.(req);
+      void answer(req);
     }
   } finally {
-    (deliverRequest as ((req: RedeemAssetFromASRequest | null) => void) | null)?.(null);
+    closed = true;
+    (wake as (() => void) | null)?.();
   }
 }

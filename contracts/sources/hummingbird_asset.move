@@ -3,6 +3,7 @@ module hummingbird::hummingbird_asset {
     use std::{u32,u64};
     use hummingbird::registry::{AsAuthCap, cap_isd_as_id};
     use sui::clock::{Clock};
+    use std::string::String;
 
 
     const EInvalidTimeInterval: u64 = 0;
@@ -13,6 +14,16 @@ module hummingbird::hummingbird_asset {
     const EWrongInterfaceFuse: u64 = 4;
     const ENonOverlappingAssets: u64 = 6;
     const EAssetError: u64 = 8;
+    const EAcceptWindowClosed: u64 = 9;
+    const EAlreadyAccepted: u64 = 10;
+    const ENotAccepted: u64 = 11;
+    const ENotReclaimable: u64 = 12;
+
+    /// How long the AS has to accept a redeem request before the buyer can reclaim the assets.
+    const ACCEPT_WINDOW_MS: u64 = 10_000;
+    /// How long an accepted request stays locked, so that the AS can create and deliver the
+    /// reservation without the buyer reclaiming the assets in the meantime.
+    const ACCEPT_LOCK_MS: u64 = 10_000;
 
     /// Bandwidth is in multiples of 1 kbps.
     public struct HummingbirdAsset has key, store {
@@ -32,12 +43,21 @@ module hummingbird::hummingbird_asset {
         issuer: address,
     }
 
-    /// Wraps an ingress+egress pair sent to the AS for data-plane key delivery.
+    /// Shared escrow holding the assets being redeemed, unchanged, until one of these ends it:
+    ///   - deliver: the AS, after accepting, hands over the reservation; the assets are destroyed
+    ///   - reject:  the AS declines; the assets go back to the buyer
+    ///   - reclaim: the AS was too slow to accept or deliver; the buyer takes the assets back
+    /// Sui orders the transactions on a shared object, so exactly one of them takes effect.
     public struct RedeemRequest has key {
         id: UID,
-        ingress_egress_asset: HummingbirdAsset,
+        /// The ingress asset, or an interface-pair asset if egress_asset is none.
+        asset: HummingbirdAsset,
+        egress_asset: Option<HummingbirdAsset>,
         public_key: vector<u8>,
         buyer: address,
+        accepted: bool,
+        /// The buyer can reclaim the assets from this time on.
+        reclaimable_at_ms: u64,
     }
 
     /// Reservation recipt used to persist and query obtained reservations
@@ -53,9 +73,37 @@ module hummingbird::hummingbird_asset {
         encrypted_reservation: vector<u8>,
     }
 
+    /// Carries everything the AS needs to create the reservation, so that it doesn't have
+    /// to spend part of the accept window on reading the request object.
     public struct RedeemRequestReceived has copy, drop {
         redeem_request_id: ID,
         issuer: address,
+        buyer: address,
+        public_key: vector<u8>,
+        ingress_id: u32,
+        egress_id: u32,
+        bandwidth: u32,
+        start_time: u64,
+        exp_time: u64,
+        reclaimable_at_ms: u64,
+        accept_window_ms: u64,
+        accept_lock_ms: u64,
+    }
+
+    public struct RedeemRequestAccepted has copy, drop {
+        redeem_request_id: ID,
+        reclaimable_at_ms: u64,
+    }
+
+    /// The AS declined the request and the assets went back to the buyer.
+    public struct RedeemRequestRejected has copy, drop {
+        redeem_request_id: ID,
+        error: String,
+    }
+
+    /// The buyer took the assets back.
+    public struct RedeemRequestReclaimed has copy, drop {
+        redeem_request_id: ID,
     }
 
     public struct ReservationDelivered has copy, drop {
@@ -265,11 +313,12 @@ module hummingbird::hummingbird_asset {
 
     // --- Redeem flow ---
 
-    /// Buyer sends ingress + egress pair to the AS for data-plane key exchange.
+    /// Buyer puts an ingress + egress pair in escrow and asks the AS for a reservation.
     public fun redeem(
-        mut ingress_asset: HummingbirdAsset,
+        ingress_asset: HummingbirdAsset,
         egress_asset: HummingbirdAsset,
         public_key: vector<u8>,
+        clock: &Clock,
         ctx: &mut TxContext,
     ) {
         assert!(
@@ -282,25 +331,14 @@ module hummingbird::hummingbird_asset {
                 && ingress_asset.bandwidth == egress_asset.bandwidth,
             EAssetMismatch
         );
-        ingress_asset.if_egress_id = egress_asset.if_egress_id;
-        let issuer_addr = ingress_asset.issuer;
-        let req = RedeemRequest {
-            id: object::new(ctx),
-            ingress_egress_asset: ingress_asset,
-            public_key,
-            buyer: tx_context::sender(ctx),
-        };
-        event::emit(RedeemRequestReceived {
-            redeem_request_id: object::id(&req),
-            issuer: issuer_addr,
-        });
-        transfer::transfer(req, issuer_addr);
-        destroy(egress_asset);
+        let egress_id = *option::borrow(&egress_asset.if_egress_id);
+        open_request(ingress_asset, option::some(egress_asset), egress_id, public_key, clock, ctx);
     }
 
     public fun redeem_pair(
         ingress_egress_asset: HummingbirdAsset,
         public_key: vector<u8>,
+        clock: &Clock,
         ctx: &mut TxContext,
     ){
         assert!(
@@ -310,46 +348,49 @@ module hummingbird::hummingbird_asset {
         assert!(ingress_egress_asset.bandwidth_max >= ingress_egress_asset.bandwidth && ingress_egress_asset.bandwidth>=ingress_egress_asset.bandwidth_min, EInvalidBandwidth);
         let duration = ingress_egress_asset.exp_time - ingress_egress_asset.start_time;
         assert!(ingress_egress_asset.time_max_duration >= duration && duration >=ingress_egress_asset.time_min_duration, EInvalidTimeInterval);
-            
-        let issuer_addr = ingress_egress_asset.issuer;
-        let req = RedeemRequest {
-            id: object::new(ctx),
-            ingress_egress_asset,
-            public_key,
-            buyer: tx_context::sender(ctx),
-        };
-        event::emit(RedeemRequestReceived {
-            redeem_request_id: object::id(&req),
-            issuer: issuer_addr,
-        });
-        transfer::transfer(req, issuer_addr);
-        
+
+        let egress_id = *option::borrow(&ingress_egress_asset.if_egress_id);
+        open_request(ingress_egress_asset, option::none(), egress_id, public_key, clock, ctx);
     }
 
-    /// AS delivers encrypted data-plane keys, destroys both assets, and transfers a Reservation to the buyer.
-    public entry fun deliver_reservation(
+    /// AS commits to answering the request: the buyer cannot reclaim the assets for the next
+    /// ACCEPT_LOCK_MS. Works once per request, so the AS cannot hold the assets back by
+    /// accepting again. The AS should create the reservation only after this succeeded.
+    public fun accept_redemption(req: &mut RedeemRequest, clock: &Clock, ctx: &TxContext) {
+        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+        assert!(!req.accepted, EAlreadyAccepted);
+        let now = clock.timestamp_ms();
+        assert!(now < req.reclaimable_at_ms, EAcceptWindowClosed);
+        req.accepted = true;
+        req.reclaimable_at_ms = now + ACCEPT_LOCK_MS;
+        event::emit(RedeemRequestAccepted {
+            redeem_request_id: object::id(req),
+            reclaimable_at_ms: req.reclaimable_at_ms,
+        });
+    }
+
+    /// AS delivers the encrypted data-plane key, which destroys the assets. An accepted request
+    /// can still be delivered after its lock ended, as long as the buyer hasn't reclaimed it.
+    ///
+    /// The arguments of a transaction are public even if it aborts. A delivery that loses
+    /// against reclaim would leave the buyer with both the key and the assets, so the AS must
+    /// not submit one close to the end of the lock.
+    public fun deliver_reservation(
         req: RedeemRequest,
         encrypted_reservation: vector<u8>,
         res_id: u64,
         bw_rounded: u64,
         bw_dataplane_encoding: u32,
-        ctx: &mut TxContext,
+        ctx: &TxContext,
     ) {
+        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+        assert!(req.accepted, ENotAccepted);
         let redeem_request_id = object::id(&req);
-        let RedeemRequest { id: wid, ingress_egress_asset, public_key, buyer: _ } = req;
-        let isd_as_id = ingress_egress_asset.isd_as_id;
-        object::delete(wid);
-        /*let reservation = Reservation {
-            id: object::new(ctx),
-            isd_as_id: isd_as_id,
-            ingress_id: option::extract(&mut ingress_egress_asset.if_ingress_id),
-            egress_id: option::extract(&mut ingress_egress_asset.if_egress_id),
-            start_time: ingress_egress_asset.start_time,
-            end_time: ingress_egress_asset.exp_time,
-            bandwidth: ingress_egress_asset.bandwidth,
-            encrypted_reservation: encrypted_reservation,
-        };*/
-        destroy(ingress_egress_asset);
+        let RedeemRequest { id, asset, egress_asset, public_key, .. } = req;
+        object::delete(id);
+        let isd_as_id = asset.isd_as_id;
+        destroy(asset);
+        egress_asset.do!(|a| destroy(a));
         event::emit(ReservationDelivered { 
             isd_as_id, 
             redeem_request_id, 
@@ -358,11 +399,66 @@ module hummingbird::hummingbird_asset {
             res_id,
             bw_rounded,
             bw_dataplane_encoding });
-        //TODO decide if Reservation recepit necessary or not
-        //transfer::transfer(reservation, buyer);
+        //TODO decide if a Reservation receipt for the buyer is necessary or not
+    }
+
+    /// AS declines the request; the buyer gets the assets back right away.
+    public fun reject_redemption(req: RedeemRequest, error: String, ctx: &TxContext) {
+        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+        event::emit(RedeemRequestRejected { redeem_request_id: object::id(&req), error });
+        return_assets(req);
+    }
+
+    /// Buyer takes the assets back after the AS failed to accept or deliver in time.
+    public fun reclaim_assets(req: RedeemRequest, clock: &Clock, ctx: &TxContext) {
+        assert!(ctx.sender() == req.buyer, EUnauthorized);
+        assert!(clock.timestamp_ms() >= req.reclaimable_at_ms, ENotReclaimable);
+        event::emit(RedeemRequestReclaimed { redeem_request_id: object::id(&req) });
+        return_assets(req);
     }
 
     // --- Private helpers ---
+
+    fun open_request(
+        asset: HummingbirdAsset,
+        egress_asset: Option<HummingbirdAsset>,
+        egress_id: u32,
+        public_key: vector<u8>,
+        clock: &Clock,
+        ctx: &mut TxContext,
+    ) {
+        let req = RedeemRequest {
+            id: object::new(ctx),
+            asset,
+            egress_asset,
+            public_key,
+            buyer: ctx.sender(),
+            accepted: false,
+            reclaimable_at_ms: clock.timestamp_ms() + ACCEPT_WINDOW_MS,
+        };
+        event::emit(RedeemRequestReceived {
+            redeem_request_id: object::id(&req),
+            issuer: req.asset.issuer,
+            buyer: req.buyer,
+            public_key,
+            ingress_id: *option::borrow(&req.asset.if_ingress_id),
+            egress_id,
+            bandwidth: req.asset.bandwidth,
+            start_time: req.asset.start_time,
+            exp_time: req.asset.exp_time,
+            reclaimable_at_ms: req.reclaimable_at_ms,
+            accept_window_ms: ACCEPT_WINDOW_MS,
+            accept_lock_ms: ACCEPT_LOCK_MS,
+        });
+        transfer::share_object(req);
+    }
+
+    fun return_assets(req: RedeemRequest) {
+        let RedeemRequest { id, asset, egress_asset, buyer, .. } = req;
+        object::delete(id);
+        transfer::transfer(asset, buyer);
+        egress_asset.do!(|a| transfer::transfer(a, buyer));
+    }
 
     /// Combine the redemption bounds of a fused asset as the API spec defines: the stricter
     /// of each bound, the least common multiple of the time granularities, and router_only
@@ -454,5 +550,182 @@ module hummingbird::hummingbird_asset {
         let b = new_for_testing(50, 600, 1200, 60, 120, 3600, false, ctx);
         fuse_assets(&mut a, b);
         destroy(a);
+    }
+
+    #[test_only] const AS: address = @0xA;
+    #[test_only] const BUYER: address = @0xB;
+
+    /// Runs redeem as BUYER at time 0; the request is available in the next transaction.
+    #[test_only]
+    fun redeem_for_testing(clock: &Clock): sui::test_scenario::Scenario {
+        let mut sc = sui::test_scenario::begin(BUYER);
+        let ingress = new_for_testing(100, 0, 600, 60, 120, 3600, false, sc.ctx());
+        let mut egress = new_for_testing(100, 0, 600, 60, 120, 3600, false, sc.ctx());
+        egress.if_ingress_id = option::none();
+        egress.if_egress_id = option::some(2);
+        redeem(ingress, egress, b"key", clock, sc.ctx());
+        sc
+    }
+
+    /// The buyer got back both assets as they were before redeeming.
+    #[test_only]
+    fun assert_assets_returned(sc: &mut sui::test_scenario::Scenario) {
+        sc.next_tx(BUYER);
+        let a = sc.take_from_sender<HummingbirdAsset>();
+        let b = sc.take_from_sender<HummingbirdAsset>();
+        let (ingress, egress) = if (a.if_ingress_id.is_some()) (a, b) else (b, a);
+        assert!(ingress.if_ingress_id == option::some(1) && ingress.if_egress_id.is_none());
+        assert!(egress.if_ingress_id.is_none() && egress.if_egress_id == option::some(2));
+        destroy(ingress);
+        destroy(egress);
+        assert!(!sui::test_scenario::has_most_recent_shared<RedeemRequest>());
+    }
+
+    #[test]
+    fun accept_then_deliver_destroys_assets() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        clock.set_for_testing(ACCEPT_WINDOW_MS - 1);
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &clock, sc.ctx());
+        assert!(req.reclaimable_at_ms == ACCEPT_WINDOW_MS - 1 + ACCEPT_LOCK_MS);
+        deliver_reservation(req, b"sealed", 1, 100, 5, sc.ctx());
+        let effects = sc.next_tx(BUYER);
+        assert!(effects.num_user_events() == 2);
+        assert!(!sc.has_most_recent_for_sender<HummingbirdAsset>());
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test]
+    fun reclaim_returns_assets_after_window() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(BUYER);
+        clock.set_for_testing(ACCEPT_WINDOW_MS);
+        reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        assert_assets_returned(&mut sc);
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test]
+    fun reject_returns_assets() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        reject_redemption(sc.take_shared<RedeemRequest>(), b"no capacity".to_string(), sc.ctx());
+        assert_assets_returned(&mut sc);
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test]
+    fun reclaim_after_lock_ended() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &clock, sc.ctx());
+        sui::test_scenario::return_shared(req);
+        sc.next_tx(BUYER);
+        clock.set_for_testing(ACCEPT_LOCK_MS);
+        reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        assert_assets_returned(&mut sc);
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test, expected_failure(abort_code = ENotReclaimable)]
+    fun reclaim_fails_before_window_ends() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(BUYER);
+        clock.set_for_testing(ACCEPT_WINDOW_MS - 1);
+        reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = ENotReclaimable)]
+    fun reclaim_fails_while_accepted() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        clock.set_for_testing(ACCEPT_WINDOW_MS - 1);
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &clock, sc.ctx());
+        sui::test_scenario::return_shared(req);
+        sc.next_tx(BUYER);
+        clock.set_for_testing(ACCEPT_WINDOW_MS);
+        reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EUnauthorized)]
+    fun reclaim_fails_for_others() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(@0xC);
+        clock.set_for_testing(ACCEPT_WINDOW_MS);
+        reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EAcceptWindowClosed)]
+    fun accept_fails_after_window() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        clock.set_for_testing(ACCEPT_WINDOW_MS);
+        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EAlreadyAccepted)]
+    fun accept_fails_twice() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &clock, sc.ctx());
+        accept_redemption(&mut req, &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EUnauthorized)]
+    fun accept_fails_for_others() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(BUYER);
+        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = ENotAccepted)]
+    fun deliver_fails_without_accept() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        deliver_reservation(sc.take_shared<RedeemRequest>(), b"sealed", 1, 100, 5, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EUnauthorized)]
+    fun deliver_fails_for_others() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(BUYER);
+        deliver_reservation(sc.take_shared<RedeemRequest>(), b"sealed", 1, 100, 5, sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = EUnauthorized)]
+    fun reject_fails_for_others() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(BUYER);
+        reject_redemption(sc.take_shared<RedeemRequest>(), b"no".to_string(), sc.ctx());
+        abort
     }
 }

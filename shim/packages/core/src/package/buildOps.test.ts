@@ -5,6 +5,7 @@ import { buildCreateInterface } from './createInterface.js';
 import { buildCreateListing } from './createListing.js';
 import { buildBuyAndTake } from './buyAndTake.js';
 import { buildRedeem } from './redeem.js';
+import { buildAcceptRedemption, buildReclaimAssets, buildRejectRedemption } from './escrow.js';
 import { buildDeliverReservation } from './deliverReservation.js';
 import { buildDelistAndTake } from './delistAndTake.js';
 
@@ -89,6 +90,14 @@ describe('transaction builders', () => {
       bwDataplaneEncoding: 0,
     });
     expect(tx).toBeInstanceOf(Transaction);
+  });
+
+  it('escrow builders call their Move function on the redeem request', () => {
+    const params = { packageId: FAKE_PKG, redeemRequestId: FAKE_OBJ };
+    const called = (tx: Transaction) => tx.getData().commands.map(c => c.MoveCall?.function);
+    expect(called(buildAcceptRedemption(params))).toEqual(['accept_redemption']);
+    expect(called(buildReclaimAssets(params))).toEqual(['reclaim_assets']);
+    expect(called(buildRejectRedemption({ ...params, error: 'no capacity' }))).toEqual(['reject_redemption']);
   });
 
   it('buildDelistAndTake returns a Transaction', () => {

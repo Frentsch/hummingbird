@@ -35,7 +35,9 @@ import {
   getAllListingsOf,
   getAllInterfacesOf,
   getAllRegistries,
-  DeliveryTimeoutError,
+  redeemFromAs,
+  RedemptionRejectedError,
+  RedemptionTimeoutError,
   insertReservation,
   queryReservations,
   buildCreateInterface,
@@ -558,22 +560,14 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           reservation.egressId = egressIfId;
       }
         
-          // Subscribe to deliveries before submitting the redeem transaction, so the
-          // AS's answer cannot arrive before we listen for it.
-          const pending = state.deliveryListener.waitForDelivery(
-            publicKey,
-            state.config.sui.packageId,
-            state.config.client.timeoutSecs * 1000,
-          );
-          let delivery;
-          try {
-            await pending.ready;
-            await executeTransaction(state.client, state.clientSigner, tx);
-            delivery = await pending.delivery;
-          } catch (err) {
-            pending.cancel();
-            throw err;
-          }
+          const delivery = await redeemFromAs({
+            client: state.client,
+            listener: state.deliveryListener,
+            signer: state.clientSigner,
+            packageId: state.config.sui.packageId,
+            tx,
+            timeoutMs: state.config.client.timeoutSecs * 1000,
+          });
 
           console.log(`received delivery of reservation ${delivery.resId}`);
           // The AK is raw key material (16 random bytes for a real AS): keep it as bytes.
@@ -592,8 +586,11 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           });
         } catch (err) {
           console.log(err);
-          if (err instanceof DeliveryTimeoutError) {
-            throw new ConnectError('AS did not deliver reservation in time', Code.DeadlineExceeded);
+          if (err instanceof RedemptionTimeoutError) {
+            throw new ConnectError(err.message, Code.DeadlineExceeded);
+          }
+          if (err instanceof RedemptionRejectedError) {
+            throw new ConnectError(err.message, Code.Aborted);
           }
           throw err;
         }
