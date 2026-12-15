@@ -2,7 +2,6 @@ import { Command } from 'commander';
 import {
   deleteExpiredReservations,
   loadConfig,
-  loadOrCreateEncryptionKeypair,
   openDB,
   queryReservations,
   syncReservations,
@@ -94,12 +93,11 @@ export function createReservationsCommand(): Command {
       .option('-c, --config <path>', 'Path to shim.toml config file', 'shim.toml')
       .action(async (opts: { config: string }) => {
         const ctx = await makeCtx(opts.config);
-        const authKeypair = await loadOrCreateEncryptionKeypair(ctx.config.client.encryptionKeyPath);
         const db = openDB(ctx.config.market.dbPath);
         const params = { client: ctx.client, db, packageId: ctx.config.sui.packageId, signer: ctx.clientSigner };
-        const { stored, unreadable } = await syncReservations({ ...params, authKeypair });
+        const { stored, unreadable } = await syncReservations(params);
         console.log(`Stored ${stored} new reservation(s)`);
-        for (const id of unreadable) console.log(`Cannot decrypt ${id}: made for another key than the one in ${ctx.config.client.encryptionKeyPath}`);
+        for (const id of unreadable) console.log(`Cannot decrypt ${id}: it was not encrypted for this wallet's key`);
         console.log(`Deleted ${await deleteExpiredReservations(params)} expired reservation(s) from the chain`);
         db.close();
       }),

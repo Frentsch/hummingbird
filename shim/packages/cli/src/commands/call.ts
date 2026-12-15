@@ -27,7 +27,7 @@ import {
   isdAsIdToU64,
   deriveRegistryId,
   deriveIfIdFromAS,
-  loadOrCreateEncryptionKeypair,
+  deriveEncryptionKeypair,
   openSealed,
 } from '@sui-shim/core';
 import type { SuiClientTypes } from '@mysten/sui/client';
@@ -263,7 +263,7 @@ export function makeCallCommand(): Command {
     ).action(
       async (opts: { config: string; ingressAssetId: string; egressAssetId: string }) => {
         const ctx = await makeCtx(opts.config);
-        const authKeypair = await loadOrCreateEncryptionKeypair(ctx.config.client.encryptionKeyPath);
+        const authKeypair = await deriveEncryptionKeypair(ctx.clientSigner);
 
         const ingressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.ingressAssetId, include: { json: true } }));
         const egressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.egressAssetId, include: { json: true } }));

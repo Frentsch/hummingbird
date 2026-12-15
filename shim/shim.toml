@@ -15,7 +15,6 @@ interfaces = [ "0x66cfd8708c083f60407b74f824239e28ebafbdaf14ad01faf95c27ee2b85fd
 
 [client]
 timeoutSecs = 60
-encryptionKeyPath = "./auth-keypair.json"
 
 [market]
 authServerUrl = "http://localhost:9092"

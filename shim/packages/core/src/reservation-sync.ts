@@ -4,8 +4,7 @@ import { hasReservation, insertReservation } from './db/reservations.js';
 import type { SqliteDb } from './db/reservations.js';
 import { executeTransaction } from './execute.js';
 import { getObjectType, listAllOwnedObjects } from './helpers.js';
-import { openSealed } from './keystore/index.js';
-import type { AuthKeypair } from './keystore/index.js';
+import { deriveEncryptionKeypair, openSealed } from './keystore/index.js';
 import { moveTarget } from './package/manifest.js';
 import type { SuiGraphQLClient } from './sui-client.js';
 
@@ -40,11 +39,12 @@ async function listReservations({ client, packageId, signer }: ReservationSyncPa
 /**
  * Store the wallet's on-chain reservations that the database doesn't have, for example because
  * this shim wasn't running when they were delivered, or because the database was lost.
- * `unreadable` lists the ones encrypted for a different key than authKeypair.
+ * `unreadable` lists the ones that were not encrypted for the wallet's key.
  */
 export async function syncReservations(
-  params: ReservationSyncParams & { authKeypair: AuthKeypair },
+  params: ReservationSyncParams,
 ): Promise<{ stored: number; unreadable: string[] }> {
+  const authKeypair = await deriveEncryptionKeypair(params.signer);
   let stored = 0;
   const unreadable: string[] = [];
   for (const { objectId, requestId, expTime, json } of await listReservations(params)) {
@@ -52,7 +52,7 @@ export async function syncReservations(
     let ak: Uint8Array<ArrayBuffer>;
     try {
       const sealed = new Uint8Array(Buffer.from(json['encrypted_reservation'] as string, 'base64'));
-      ak = new Uint8Array(await openSealed(params.authKeypair, sealed));
+      ak = new Uint8Array(await openSealed(authKeypair, sealed));
     } catch {
       unreadable.push(objectId);
       continue;

@@ -11,7 +11,7 @@ import {
   DeliveryListener,
   loadConfig,
   openDB,
-  loadOrCreateEncryptionKeypair,
+  deriveEncryptionKeypair,
 } from '@sui-shim/core';
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
@@ -30,7 +30,7 @@ export async function startServer(configPath: string): Promise<void> {
   const deliveryListener = new DeliveryListener(grpcClient);
   const db = openDB(config.market.dbPath);
   
-  const authKeypair = await loadOrCreateEncryptionKeypair(config.client.encryptionKeyPath);
+  const authKeypair = await deriveEncryptionKeypair(clientSigner);
 
   const state: AppState = {
     config,

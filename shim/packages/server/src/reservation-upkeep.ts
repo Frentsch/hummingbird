@@ -19,12 +19,12 @@ export function startReservationUpkeep(state: AppState): void {
       signer: state.clientSigner,
     };
     try {
-      const { stored, unreadable } = await syncReservations({ ...params, authKeypair: state.authKeypair });
+      const { stored, unreadable } = await syncReservations(params);
       if (stored > 0) console.log(`[Reservations] Stored ${stored} reservation(s) from the chain that the database did not have`);
       const fresh = unreadable.filter(id => !reported.has(id));
       fresh.forEach(id => reported.add(id));
       if (fresh.length > 0) {
-        console.warn(`[Reservations] Cannot decrypt ${fresh.length} reservation(s). They were made for another key than the one in ${state.config.client.encryptionKeyPath}: ${fresh.join(', ')}`);
+        console.warn(`[Reservations] Cannot decrypt ${fresh.length} reservation(s), they were not encrypted for this wallet's key: ${fresh.join(', ')}`);
       }
       const deleted = await deleteExpiredReservations(params);
       if (deleted > 0) console.log(`[Reservations] Deleted ${deleted} expired reservation(s) from the chain; the database keeps them`);

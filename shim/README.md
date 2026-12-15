@@ -36,7 +36,7 @@ and from a SUI coin object otherwise.
   `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs.
 - `[as]`: the AS operator wallet (`walletAddress`) and the AS objects. Registration fills in `isdAsId`,
   `asRegistryId`, `asAuthCapId` and `sellerAuthTokenId` and writes them back to the config file.
-- `[client]`: the buyer wallet (`walletAddress`), the key used to receive reservations, redemption timeout.
+- `[client]`: the buyer wallet (`walletAddress`), redemption timeout.
 - `[market]`: auth-server URL, the port the shim listens on, reservation database, coin type.
 
 Use different wallets for the auth-server and the AS: a wallet used by two processes can make one of them
@@ -107,8 +107,8 @@ daemon (or `sui-shim reservations sync`):
 - deletes reservations that expired more than a minute ago from the chain, which refunds their storage fee to the
   buyer. They stay in the database, and one that isn't in the database is never deleted.
 
-Back up the key file (`client.encryptionKeyPath`). Without it, the reservations on chain cannot be decrypted. If the
-file is missing, the shim creates a new key and warns about the reservations it cannot open.
+The encryption key is derived from the buyer's wallet key, so the wallet is the only secret to back up. Whoever has the
+wallet key can also decrypt every reservation key that was ever delivered to that wallet.
 
 # One-shot calls (sign + submit directly, no daemon needed)
 AS registration itself goes through the auth-server (step 3). The other steps can be run directly; see `setup.sh`.

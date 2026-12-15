@@ -1,58 +1,29 @@
 import sodium from 'libsodium-wrappers';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { KeystoreError } from '../errors.js';
+import { hkdfSync } from 'node:crypto';
+import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
+import type { Keypair } from '@mysten/sui/cryptography';
 
+/** X25519 key pair that the AS encrypts reservation keys for. */
 export interface AuthKeypair {
   publicKey: Uint8Array;
   privateKey: Uint8Array;
 }
 
-interface StoredAuthKeypair {
-  scheme: 'x25519-xsalsa20poly1305';
-  publicKey: string;
-  privateKey: string;
-}
+// Never change this: the key would be a different one, and reservations that are already on
+// chain could no longer be decrypted. A new version would have to try both.
+const DERIVATION_LABEL = 'hummingbird/reservation-encryption/v1';
 
-function fromStored(stored: StoredAuthKeypair): AuthKeypair {
-  return {
-    publicKey: new Uint8Array(Buffer.from(stored.publicKey, 'base64')),
-    privateKey: new Uint8Array(Buffer.from(stored.privateKey, 'base64')),
-  };
-}
-
-async function generateAndPersist(path: string): Promise<AuthKeypair> {
+/**
+ * Derive the buyer's encryption key from its Sui wallet, so that the wallet is the only secret
+ * to back up. Works for every key scheme, as it uses the private key and not a signature:
+ * ML-DSA-65 signatures are different each time.
+ */
+export async function deriveEncryptionKeypair(wallet: Keypair): Promise<AuthKeypair> {
   await sodium.ready;
-  const { publicKey, privateKey } = sodium.crypto_box_keypair();
-
-  const stored: StoredAuthKeypair = {
-    scheme: 'x25519-xsalsa20poly1305',
-    publicKey: Buffer.from(publicKey).toString('base64'),
-    privateKey: Buffer.from(privateKey).toString('base64'),
-  };
-
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(stored, null, 2), { mode: 0o600 });
-
-  return fromStored(stored);
-}
-
-export async function loadOrCreateEncryptionKeypair(path: string): Promise<AuthKeypair> {
-  let raw: string;
-  try {
-    raw = await readFile(path, 'utf-8');
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') {
-      return generateAndPersist(path);
-    }
-    throw new KeystoreError(`Could not read auth keypair at ${path}`, { cause });
-  }
-
-  try {
-    return fromStored(JSON.parse(raw) as StoredAuthKeypair);
-  } catch (cause) {
-    throw new KeystoreError(`Malformed auth keypair at ${path}`, { cause });
-  }
+  const { secretKey } = decodeSuiPrivateKey(wallet.getSecretKey());
+  const seed = new Uint8Array(hkdfSync('sha256', secretKey, '', DERIVATION_LABEL, sodium.crypto_box_SEEDBYTES));
+  const { publicKey, privateKey } = sodium.crypto_box_seed_keypair(seed);
+  return { publicKey, privateKey };
 }
 
 export async function sealToPublicKey(publicKey: Uint8Array, message: Uint8Array): Promise<Uint8Array> {

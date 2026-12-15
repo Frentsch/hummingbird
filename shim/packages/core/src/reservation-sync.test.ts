@@ -4,18 +4,17 @@ import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import type { Transaction } from '@mysten/sui/transactions';
 import { openDB } from './db/database.js';
 import { ensureReservationSchema, queryReservations } from './db/reservations.js';
-import { sealToPublicKey } from './keystore/index.js';
+import { deriveEncryptionKeypair, sealToPublicKey } from './keystore/index.js';
 import type { SuiGraphQLClient } from './sui-client.js';
 
 const { executeTransaction } = vi.hoisted(() => ({ executeTransaction: vi.fn() }));
 vi.mock('./execute.js', () => ({ executeTransaction }));
 const { syncReservations, deleteExpiredReservations } = await import('./reservation-sync.js');
-const sodium = (await import('libsodium-wrappers')).default;
-await sodium.ready;
 
 const PKG = '0x' + 'a'.repeat(64);
-const key = sodium.crypto_box_keypair();
-const otherKey = sodium.crypto_box_keypair();
+const wallet = new Ed25519Keypair();
+const key = await deriveEncryptionKeypair(wallet);
+const otherKey = await deriveEncryptionKeypair(new Ed25519Keypair());
 const id = (n: number) => '0x' + String(n).padStart(64, '0');
 const inAnHour = Math.floor(Date.now() / 1000) + 3600;
 const anHourAgo = inAnHour - 7200;
@@ -34,7 +33,7 @@ async function onChain(n: number, expTime: number, publicKey = key.publicKey) {
 
 function setup(objects: unknown[]) {
   const client = { listOwnedObjects: async () => ({ objects, hasNextPage: false, cursor: null }) } as unknown as SuiGraphQLClient;
-  return { client, db: openDB(':memory:'), packageId: PKG, signer: new Ed25519Keypair(), authKeypair: key };
+  return { client, db: openDB(':memory:'), packageId: PKG, signer: wallet };
 }
 
 const deletedIds = () => executeTransaction.mock.calls.map(([, , tx]) =>

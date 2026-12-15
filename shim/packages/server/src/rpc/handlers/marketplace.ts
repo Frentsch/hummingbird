@@ -509,7 +509,6 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       
       try{
       var tx: Transaction;
-      //TODO generate and store the private/public key pair somewhere
       const publicKey = state.authKeypair.publicKey;
       var reservation: Record<string, any> = {};
       if(req.interfaces.case == "ifPairAssetId"){

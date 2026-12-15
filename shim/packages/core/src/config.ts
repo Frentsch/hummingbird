@@ -25,7 +25,6 @@ export const ConfigSchema = z.object({
   }),
   client: z.object({
     timeoutSecs: z.number().int().min(1).default(60).default(60),
-    encryptionKeyPath: z.string(),
     walletAddress: z.string().optional(),
   }),
   market: z.object({

@@ -18,7 +18,6 @@ globalRegistryId = "0x1"
 [as]
 
 [client]
-encryptionKeyPath = "./auth-keypair.json"
 
 [market]
 authServerUrl = "http://localhost:9092"

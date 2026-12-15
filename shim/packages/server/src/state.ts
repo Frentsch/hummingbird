@@ -21,6 +21,7 @@ export interface AppState {
   grpcClient: SuiGrpcClient;
   asSigner: Keypair;
   clientSigner: Keypair;
+  /** Derived from clientSigner; reservations are encrypted for it. */
   authKeypair: AuthKeypair;
   interfaceObjects: Map<number, string>;
   deliveryListener: DeliveryListener;
