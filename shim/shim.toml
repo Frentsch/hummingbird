@@ -3,15 +3,15 @@ network = "testnet"
 grpcUrl = "fullnode.testnet.sui.io:443"
 gasBudget = 50_000_000
 keystorePath = "/home/frentsch/.sui/sui_config/sui.keystore"
-packageId = "0x69dd3bc699544452d842778ddd85a171fa2826a73b0f721812a046685c55791a"
-globalRegistryId = "0xb6428aa2d61b58211b97ebfb3709b070cabda526e43dcd76391a7896c2891c8b"
+packageId = "0xe68927b01fbc29a3b437123e6ed9dcdd046718af326aa9de601c7e52461fa311"
+globalRegistryId = "0x00ba29f5c1071047a9a19290bd903c6129f48b4110b5d06e493d219014d57e14"
 
 [as]
 isdAsId = "1-ff00:0:111"
-asRegistryId = "0xd9114f09abf6020bb50c6125d649a187c5a032607aa6544f4c5c037621987704"
-asAuthCapId = "0xe5e80e18dd1657ec95ce53d51190f6bfaa677dbbd11c42553c3e44c7efa95ec6"
-sellerAuthTokenId = "0x98c0f166baae39811580d40d72eedc7a9933c55a12f7baa7ab994b249eb59306"
-interfaces = [ "0x66cfd8708c083f60407b74f824239e28ebafbdaf14ad01faf95c27ee2b85fd17", "0x765c68d5c4ed4b3d882c231c17185677fa503fcc804dccf4db12ad09090fea96" ]
+asRegistryId = "0x956d9d9f2c5ea18e9a130836a93994f56d52852fc64c5e343172e3033528bb9b"
+asAuthCapId = "0xeb65c166c6638f9fe3ada460b452fc4036f02df25f826b6097a4735503fb39ac"
+sellerAuthTokenId = "0x195f6e3ed75c7fe1b1c8edf4aaa367d2f57df11ef4a247f8f07c926a4213fce8"
+interfaces = [ "0xd06354092932f2d432ffde9ae628945b81f5b5adf8cf35103b5defa2642fb235", "0x04052bd7f1e3102beb0c68d85e86ab5a82eaa6b10c7d7e3a4cdc55356a8495b7" ]
 
 [client]
 timeoutSecs = 60
