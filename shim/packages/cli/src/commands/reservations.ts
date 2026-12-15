@@ -1,6 +1,14 @@
 import { Command } from 'commander';
-import { loadConfig, openDB, queryReservations } from '@sui-shim/core';
+import {
+  deleteExpiredReservations,
+  loadConfig,
+  loadOrCreateEncryptionKeypair,
+  openDB,
+  queryReservations,
+  syncReservations,
+} from '@sui-shim/core';
 import type { ReservationFilter } from '@sui-shim/core';
+import { makeCtx } from '../ctx.js';
 
 export function createReservationsCommand(): Command {
   const reservations = new Command('reservations').description('Manage stored reservations');
@@ -77,6 +85,23 @@ export function createReservationsCommand(): Command {
         }
         console.log(separator);
         console.log(`Total: ${rows.length} reservation(s).`);
+      }),
+  );
+
+  reservations.addCommand(
+    new Command('sync')
+      .description('Store on-chain reservations missing in the local database, and delete expired ones from the chain. The daemon does this by itself')
+      .option('-c, --config <path>', 'Path to shim.toml config file', 'shim.toml')
+      .action(async (opts: { config: string }) => {
+        const ctx = await makeCtx(opts.config);
+        const authKeypair = await loadOrCreateEncryptionKeypair(ctx.config.client.encryptionKeyPath);
+        const db = openDB(ctx.config.market.dbPath);
+        const params = { client: ctx.client, db, packageId: ctx.config.sui.packageId, signer: ctx.clientSigner };
+        const { stored, unreadable } = await syncReservations({ ...params, authKeypair });
+        console.log(`Stored ${stored} new reservation(s)`);
+        for (const id of unreadable) console.log(`Cannot decrypt ${id}: made for another key than the one in ${ctx.config.client.encryptionKeyPath}`);
+        console.log(`Deleted ${await deleteExpiredReservations(params)} expired reservation(s) from the chain`);
+        db.close();
       }),
   );
 

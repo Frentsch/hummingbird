@@ -81,7 +81,7 @@ Redeeming puts the assets in escrow (a shared `RedeemRequest` object) until it e
    once per request. Only then does the shim ask the AS for a reservation, so the AS never allocates one for
    assets that the buyer already took back.
 3. The escrow ends:
-   - `deliver_reservation`: the buyer gets the reservation and the assets are destroyed.
+   - `deliver_reservation`: the buyer gets a `Reservation` object and the assets are destroyed.
    - `reject_redemption`: the AS answered with an error, or not within about 7 s. The assets go back to the buyer.
    - `reclaim_assets`: the AS did not accept in time, or did not deliver before the lock ended. The buyer's shim
      takes the assets back.
@@ -97,6 +97,18 @@ open escrows are all live objects of that type, which is how the shim finds them
 The AS's shim sends no delivery in the last 3 s of the lock. A delivery that loses against a reclaim aborts, but its
 content is public, so the buyer would have both the key and the assets. An AS answer that comes too late is dropped;
 the AS keeps that reservation allocated, because its protocol has no message to release one yet.
+
+## Reservations on chain
+The `Reservation` object belongs to the buyer's wallet and holds the key, encrypted for the buyer. The
+`ReservationDelivered` event carries the same data for a shim that is waiting. On startup and then once an hour, the
+daemon (or `sui-shim reservations sync`):
+- stores on-chain reservations that its database doesn't have, for example after the database was lost or because the
+  AS delivered while the shim was down
+- deletes reservations that expired more than a minute ago from the chain, which refunds their storage fee to the
+  buyer. They stay in the database, and one that isn't in the database is never deleted.
+
+Back up the key file (`client.encryptionKeyPath`). Without it, the reservations on chain cannot be decrypted. If the
+file is missing, the shim creates a new key and warns about the reservations it cannot open.
 
 # One-shot calls (sign + submit directly, no daemon needed)
 AS registration itself goes through the auth-server (step 3). The other steps can be run directly; see `setup.sh`.
@@ -138,6 +150,7 @@ pnpm exec sui-shim call accept-redemption --redeem-request-id <id>
 pnpm exec sui-shim call reject-redemption --redeem-request-id <id> --error <text>
 pnpm exec sui-shim call reclaim-assets --redeem-request-id <id>
 
+pnpm exec sui-shim reservations sync
 pnpm exec sui-shim reservations list
 
 # proto

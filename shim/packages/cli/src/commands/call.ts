@@ -291,6 +291,7 @@ export function makeCallCommand(): Command {
 
         const db = openDB(ctx.config.market.dbPath);
         insertReservation(db, {
+          requestId: delivery.requestObjectId,
           resId:     delivery.resId,
           ia:        ingressAsset.isdAsId,
           ingressId: ingressAsset.ifIngressId,

@@ -54,6 +54,7 @@ async function recover(state: AppState, request: OpenRedeemRequest): Promise<voi
       request,
     });
     insertReservation(state.db, {
+      requestId: id,
       resId: delivery.resId,
       ia: request.ia,
       ingressId: request.ingressId,

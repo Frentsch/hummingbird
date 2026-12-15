@@ -90,6 +90,12 @@ export const OPERATIONS = {
     fn: 'reclaim_assets',
     typeArgCount: 0,
   },
+  destroyReservation: {
+    name: 'destroyReservation',
+    module: 'hummingbird_asset',
+    fn: 'destroy_reservation',
+    typeArgCount: 0,
+  },
   deliverReservation: {
     name: 'deliverReservation',
     module: 'hummingbird_asset',

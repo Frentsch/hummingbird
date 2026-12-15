@@ -573,6 +573,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           console.log(`received delivery of reservation ${delivery.resId}`);
           // The AK is raw key material (16 random bytes for a real AS): keep it as bytes.
           const authenticationKey = new Uint8Array(await openSealed(state.authKeypair,delivery.encryptedReservation));
+          reservation.requestId = delivery.requestObjectId;
           reservation.resId = delivery.resId;
           reservation.bw = delivery.bwRounded;
           reservation.bwEncoding = delivery.bwDataplaneEncoding;

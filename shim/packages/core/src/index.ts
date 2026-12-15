@@ -19,7 +19,9 @@ export * from './helpers.js';
 export * from './helpers/registry.js';
 export * from './types/index.js';
 export { openDB } from './db/database.js'
-export { insertReservation, queryReservations } from './db/reservations.js';
+export { insertReservation, hasReservation, queryReservations } from './db/reservations.js';
+export { syncReservations, deleteExpiredReservations } from './reservation-sync.js';
+export type { ReservationSyncParams } from './reservation-sync.js';
 export { insertEventCursor, queryEventCursor } from './db/eventCursor.js';
 export type { ReservationRow, ReservationFilter, SqliteDb } from './db/reservations.js';
 export type { EventCursorRow, EventCursorFilter, } from './db/eventCursor.js';

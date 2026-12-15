@@ -4,6 +4,8 @@ export type SqliteDb = InstanceType<typeof Database>;
 
 export interface ReservationRow {
   key: number;
+  /** Object ID of the redeem request, which identifies a reservation. Null in rows stored before it was. */
+  requestId: string | null;
   resId: number;
   ia: bigint;
   ingressId: number;
@@ -53,16 +55,23 @@ export function ensureReservationSchema(db: SqliteDb) {
   if (!columns.some(c => c.name === 'bw_encoding')) {
     db.exec(`ALTER TABLE reservations ADD COLUMN bw_encoding INTEGER NOT NULL DEFAULT 0`);
   }
+  if (!columns.some(c => c.name === 'request_id')) {
+    db.exec(`ALTER TABLE reservations ADD COLUMN request_id TEXT`);
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_request_id ON reservations(request_id)`);
 }
 
+/** Store a reservation. Does nothing if the one of the same redeem request is already stored. */
 export function insertReservation(
   db: SqliteDb,
   row: Omit<ReservationRow, 'key'>,
 ): void {
   db.prepare(`
-    INSERT INTO reservations (res_id, ia, ingress_id, egress_id, bw, starts_at, stops_at, ak, bw_encoding)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO reservations (request_id, res_id, ia, ingress_id, egress_id, bw, starts_at, stops_at, ak, bw_encoding)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(request_id) DO NOTHING
   `).run(
+    row.requestId,
     row.resId,
     row.ia,
     row.ingressId,
@@ -75,8 +84,14 @@ export function insertReservation(
   );
 }
 
+/** Whether the reservation of this redeem request is stored. */
+export function hasReservation(db: SqliteDb, requestId: string): boolean {
+  return db.prepare(`SELECT 1 FROM reservations WHERE request_id = ?`).get(requestId) !== undefined;
+}
+
 interface RawRow {
   key: number;
+  request_id: string | null;
   res_id: number;
   ia: bigint;
   ingress_id: number;
@@ -109,6 +124,7 @@ export function queryReservations(
 
   return stmt.all(...params).map((r: RawRow) => ({
     key:       Number(r.key),
+    requestId: r.request_id,
     resId:     Number(r.res_id),
     ia:        r.ia,
     ingressId: Number(r.ingress_id),

@@ -17,6 +17,7 @@ import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
 import { handleRedeemRequest } from './rpc/handlers/redemption.js';
 import { recoverRedemptions } from './recovery.js';
+import { startReservationUpkeep } from './reservation-upkeep.js';
 
 export async function startServer(configPath: string): Promise<void> {
   const config = await loadConfig(configPath);
@@ -52,6 +53,8 @@ export async function startServer(configPath: string): Promise<void> {
 
   // Before the RPC server accepts requests, so that every request found is from an earlier run.
   await recoverRedemptions(state);
+  // After that, the indexer also knows every reservation delivered while this shim was down.
+  startReservationUpkeep(state);
 
   const rpcHandler = connectNodeAdapter({
     routes: (router) => {

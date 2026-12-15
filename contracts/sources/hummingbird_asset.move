@@ -60,16 +60,22 @@ module hummingbird::hummingbird_asset {
         reclaimable_at_ms: u64,
     }
 
-    /// Reservation recipt used to persist and query obtained reservations
-    public struct Reservation has key, store {
+    /// Delivered reservation, owned by the buyer, who can recover it from here at any time.
+    /// Has no `store`, so it cannot be transferred: only the buyer can decrypt it.
+    /// Deleting it refunds its storage fee to the sender.
+    public struct Reservation has key {
         id: UID,
+        redeem_request_id: ID,
         isd_as_id: u64,
         ingress_id: u32,
         egress_id: u32,
         start_time: u64,
-        end_time: u64,
-        bandwidth: u32,
-        dataplane_encoding: u32,
+        exp_time: u64,
+        res_id: u64,
+        bw_rounded: u64,
+        bw_dataplane_encoding: u32,
+        /// The buyer's key that encrypted_reservation is encrypted for.
+        public_key: vector<u8>,
         encrypted_reservation: vector<u8>,
     }
 
@@ -191,9 +197,7 @@ module hummingbird::hummingbird_asset {
     }
 
     public fun destroy_reservation(r: Reservation) {
-        let Reservation {
-            id, isd_as_id: _, ingress_id: _, egress_id: _,start_time:_, end_time:_, bandwidth:_, dataplane_encoding: _, encrypted_reservation: _
-        } = r;
+        let Reservation { id, .. } = r;
         object::delete(id)
     }
 
@@ -369,7 +373,8 @@ module hummingbird::hummingbird_asset {
         });
     }
 
-    /// AS delivers the encrypted data-plane key, which destroys the assets. An accepted request
+    /// AS delivers the encrypted data-plane key to the buyer, as a Reservation and as an event for
+    /// a buyer that is waiting. This destroys the assets. An accepted request
     /// can still be delivered after its lock ended, as long as the buyer hasn't reclaimed it.
     ///
     /// The arguments of a transaction are public even if it aborts. A delivery that loses
@@ -381,14 +386,29 @@ module hummingbird::hummingbird_asset {
         res_id: u64,
         bw_rounded: u64,
         bw_dataplane_encoding: u32,
-        ctx: &TxContext,
+        ctx: &mut TxContext,
     ) {
         assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
         assert!(req.accepted, ENotAccepted);
         let redeem_request_id = object::id(&req);
-        let RedeemRequest { id, asset, egress_asset, public_key, .. } = req;
+        let RedeemRequest { id, asset, egress_asset, public_key, buyer, .. } = req;
         object::delete(id);
         let isd_as_id = asset.isd_as_id;
+        let egress_id = if (egress_asset.is_some()) egress_asset.borrow().if_egress_id else asset.if_egress_id;
+        transfer::transfer(Reservation {
+            id: object::new(ctx),
+            redeem_request_id,
+            isd_as_id,
+            ingress_id: *asset.if_ingress_id.borrow(),
+            egress_id: *egress_id.borrow(),
+            start_time: asset.start_time,
+            exp_time: asset.exp_time,
+            res_id,
+            bw_rounded,
+            bw_dataplane_encoding,
+            public_key,
+            encrypted_reservation,
+        }, buyer);
         destroy(asset);
         egress_asset.do!(|a| destroy(a));
         event::emit(ReservationDelivered { 
@@ -399,7 +419,6 @@ module hummingbird::hummingbird_asset {
             res_id,
             bw_rounded,
             bw_dataplane_encoding });
-        //TODO decide if a Reservation receipt for the buyer is necessary or not
     }
 
     /// AS declines the request; the buyer gets the assets back right away.
@@ -594,6 +613,31 @@ module hummingbird::hummingbird_asset {
         let effects = sc.next_tx(BUYER);
         assert!(effects.num_user_events() == 2);
         assert!(!sc.has_most_recent_for_sender<HummingbirdAsset>());
+        let r = sc.take_from_sender<Reservation>();
+        assert!(r.isd_as_id == 1 && r.ingress_id == 1 && r.egress_id == 2);
+        assert!(r.start_time == 0 && r.exp_time == 600);
+        assert!(r.res_id == 1 && r.bw_rounded == 100 && r.bw_dataplane_encoding == 5);
+        assert!(r.public_key == b"key" && r.encrypted_reservation == b"sealed");
+        destroy_reservation(r);
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test]
+    fun deliver_pair_asset() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = sui::test_scenario::begin(BUYER);
+        let mut asset = new_for_testing(100, 0, 600, 60, 120, 3600, false, sc.ctx());
+        asset.if_egress_id = option::some(7);
+        redeem_pair(asset, b"key", &clock, sc.ctx());
+        sc.next_tx(AS);
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &clock, sc.ctx());
+        deliver_reservation(req, b"sealed", 1, 100, 5, sc.ctx());
+        sc.next_tx(BUYER);
+        let r = sc.take_from_sender<Reservation>();
+        assert!(r.ingress_id == 1 && r.egress_id == 7);
+        destroy_reservation(r);
         clock.destroy_for_testing();
         sc.end();
     }
