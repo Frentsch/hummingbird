@@ -100,6 +100,10 @@ export function createRegistrationServiceImpl(
           const sellerAuthTokenId = extractCreatedObjectId(sellerResult, sellerAuthTokenType);
           state.config.as.sellerAuthTokenId = sellerAuthTokenId;
           await saveConfig(state.config, state.configPath);
+        } else if (!sellerTokens.some(token => token.objectId === state.config.as.sellerAuthTokenId)) {
+          // For example after the config was set up again for the same wallet or a new deployment.
+          state.config.as.sellerAuthTokenId = sellerTokens[0]!.objectId;
+          await saveConfig(state.config, state.configPath);
         }
               
         return new RegisterASResponse({ jwtPublisher: 'dummy-token', jwtRedemption: 'dummy-token' });
