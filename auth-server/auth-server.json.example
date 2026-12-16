@@ -7,13 +7,14 @@
     "address": "0xYOUR_ADMIN_WALLET_ADDRESS"
   },
   "sui": {
-    "rpcUrl": "https://fullnode.testnet.sui.io",
-    "packageId": "0x59dd2d56965d93bc28b63cd86f27e14ceda2ef84a019880cb65956b433c447af",
-    "globalRegistryId": "0xec2b69a0dce72a6b80223795769564d6512668a1f4c767da0ebb35a096a76b25",
+    "rpcUrl": "fullnode.testnet.sui.io:443",
+    "packageId": "0xe68927b01fbc29a3b437123e6ed9dcdd046718af326aa9de601c7e52461fa311",
+    "globalRegistryId": "0x00ba29f5c1071047a9a19290bd903c6129f48b4110b5d06e493d219014d57e14",
     "marketAdminCapId": "0xYOUR_MARKET_ADMIN_CAP_OBJECT_ID",
     "gasBudget": 50000000
   },
   "challenge": {
     "ttlSecs": 300
-  }
+  },
+  "trustedCertsDir": "data/certs"
 }

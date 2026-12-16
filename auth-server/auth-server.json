@@ -4,13 +4,13 @@
   },
   "keystore": {
     "path": "/home/frentsch/.sui/sui_config/sui.keystore",
-    "address": "0x1737d7dc6b63ef10b7edd316524ab1ece70540a8e012dbc9593a157455ceebef"
+    "address": "0x3570c8289a116873bb111f38a8bb6a9cb6f26e0502a5475a3b0b1aacb5da32fa"
   },
   "sui": {
     "rpcUrl": "fullnode.testnet.sui.io:443",
-    "packageId": "0xba067205dc1f1b69d035e8674d41ec9cf7d270414ffed83f7e8971da0a187bd9",
-    "globalRegistryId": "0x1740ccb3a8ce6c172d1c71d491dd3083e3963a3c41513885742f612b864e4916",
-    "marketAdminCapId": "0x1592397f20f5148a5a27ce45a528d3167bce47e7a6a1aced47b95770ffbac166",
+    "packageId": "0xe68927b01fbc29a3b437123e6ed9dcdd046718af326aa9de601c7e52461fa311",
+    "globalRegistryId": "0x00ba29f5c1071047a9a19290bd903c6129f48b4110b5d06e493d219014d57e14",
+    "marketAdminCapId": "0xa4150d35ab388213a08166e50752ab7575ed0bf1abc727c844fc5920f4dc44b7",
     "gasBudget": 50000000
   },
   "challenge": {
