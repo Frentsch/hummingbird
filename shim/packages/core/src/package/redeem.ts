@@ -32,11 +32,11 @@ export function buildRedeemPair(params: RedeemPairParams): Transaction {
   const tx = new Transaction();
   tx.moveCall({
     target: moveTarget(params.packageId, 'redeemPair'),
-      arguments: [
-        tx.object(params.interfacePairId),
-        tx.pure.vector('u8', Array.from(params.publicKey)),
-        tx.object.clock(),
-      ],
+    arguments: [
+      tx.object(params.interfacePairId),
+      tx.pure.vector('u8', Array.from(params.publicKey)),
+      tx.object.clock(),
+    ],
   });
   return tx;
 }

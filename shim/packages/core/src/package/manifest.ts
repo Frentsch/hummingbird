@@ -15,19 +15,13 @@ export interface OperationDef {
 }
 
 /**
- * Fixed set of supported Move entry functions.
+ * Fixed set of Move functions the shim calls.
  */
 export const OPERATIONS = {
-  registerAs: {
-    name: 'registerAs',
-    module: 'registry',
-    fn: 'register_as_to_sender',
-    typeArgCount: 0,
-  },
   registerSeller: {
     name: 'registerSeller',
     module: 'marketplace',
-    fn: 'register_seller_to_sender',
+    fn: 'register_seller',
     typeArgCount: 0,
   },
   createInterface: {
@@ -54,10 +48,10 @@ export const OPERATIONS = {
     fn: 'create_listing',
     typeArgCount: 1,
   },
-  buyAndTake: {
-    name: 'buyAndTake',
+  buy: {
+    name: 'buy',
     module: 'marketplace',
-    fn: 'buy_and_take',
+    fn: 'buy',
     typeArgCount: 1,
   },
   redeem: {
@@ -101,12 +95,6 @@ export const OPERATIONS = {
     module: 'hummingbird_asset',
     fn: 'deliver_reservation',
     typeArgCount: 0,
-  },
-  delistAndTake: {
-    name: 'delistAndTake',
-    module: 'marketplace',
-    fn: 'delist_and_take',
-    typeArgCount: 1,
   },
   delist: {
     name: 'delist',

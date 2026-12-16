@@ -408,6 +408,7 @@ export function makeCallCommand(): Command {
             listingId: opts.listingId,
             sellerAuthTokenId,
             coinType: opts.coinType,
+            owner: ctx.signer.toSuiAddress(),
           }),
         );
       },

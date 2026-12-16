@@ -106,6 +106,7 @@ describe('transaction builders', () => {
   it('buildDelistAndTake returns a Transaction', () => {
     const tx = buildDelistAndTake({
       packageId: FAKE_PKG,
+      owner: FAKE_OBJ,
       interfaceObjectId: FAKE_OBJ,
       listingId: FAKE_OBJ,
       sellerAuthTokenId: FAKE_OBJ,

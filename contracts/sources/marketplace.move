@@ -3,7 +3,7 @@ module hummingbird::marketplace {
     use sui::object_bag::{Self};
     use sui::clock::{Clock};
     use hummingbird::hummingbird_asset::{Self, HummingbirdAsset};
-    use hummingbird::registry::{Self, AsRegistry, AsAuthCap, Interface};
+    use hummingbird::registry::{Self, AsAuthCap, Interface};
 
     const EUnauthorized: u64 = 0;
     const EInvalidInterval: u64 = 1;
@@ -37,26 +37,10 @@ module hummingbird::marketplace {
     }
 
 
-    // --- Interface management ---
-
-    public entry fun create_interface(
-        as_registry: &mut AsRegistry,
-        cap: &AsAuthCap,
-        interface_id: u32,
-        clock: &Clock,
-        ctx: &mut TxContext,
-    ) {
-        registry::create_interface(as_registry, cap, interface_id,clock, ctx);
-    }
-
     // --- Seller registration ---
 
-    public fun register_seller(payment_address: address, ctx: &mut TxContext): SellerAuthToken {
-        SellerAuthToken { id: object::new(ctx), payment_address }
-    }
-
-    public entry fun register_seller_to_sender(payment_address: address, ctx: &mut TxContext) {
-        transfer::transfer(register_seller(payment_address, ctx), tx_context::sender(ctx));
+    entry fun register_seller(payment_address: address, ctx: &mut TxContext) {
+        transfer::transfer(SellerAuthToken { id: object::new(ctx), payment_address }, ctx.sender());
     }
 
     // --- Root listing creation ---
@@ -115,22 +99,7 @@ module hummingbird::marketplace {
             listing = kept;
         };
 
-        let asset = execute_payment(listing, payment, ctx);
-        
-        asset 
-    }
-
-    public entry fun buy_and_take<COIN>(
-        interface: &mut Interface,
-        listing_id: ID,
-        start_time: u64,
-        exp_time: u64,
-        bandwidth: u32,
-        payment: &mut Coin<COIN>,
-        ctx: &mut TxContext,
-    ) {
-        let asset = buy(interface, listing_id, start_time, exp_time, bandwidth, payment, ctx);
-        transfer::public_transfer(asset, tx_context::sender(ctx));
+        execute_payment(listing, payment, ctx)
     }
 
     // --- Delist ---
@@ -148,19 +117,9 @@ module hummingbird::marketplace {
         asset
     }
 
-    public entry fun delist_and_take<COIN>(
-        interface: &mut Interface,
-        listing_id: ID,
-        seller_token: &SellerAuthToken,
-        ctx: &TxContext,
-    ) {
-        let asset = delist<COIN>(interface, listing_id, seller_token);
-        transfer::public_transfer(asset, tx_context::sender(ctx));
-    }
-
     // --- Admin cleanup ---
 
-    public entry fun remove_expired_listing<COIN>(
+    entry fun remove_expired_listing<COIN>(
         interface: &mut Interface,
         listing_id: ID,
         cap: &AsAuthCap,
@@ -276,4 +235,52 @@ module hummingbird::marketplace {
         asset
     }
 
+    // --- Tests ---
+
+    #[test_only]
+    const SELLER: address = @0xA;
+
+    /// Lists 100 kbps on interface 1 from 0 to 600 at price 1 and calls `f` with the market.
+    #[test_only]
+    macro fun with_listing(
+        $f: |&mut Interface, &SellerAuthToken, ID, &mut TxContext|,
+    ) {
+        let ctx = &mut tx_context::dummy();
+        let clock = sui::clock::create_for_testing(ctx);
+        let cap = registry::cap_for_testing(1, 1, ctx);
+        let token = SellerAuthToken { id: object::new(ctx), payment_address: SELLER };
+        let mut interface = registry::interface_for_testing(1, 1, ctx);
+        let asset = hummingbird_asset::issue(
+            &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 10, 100, SELLER, &clock, ctx,
+        );
+        let listing = create_listing<sui::sui::SUI>(&mut interface, asset, 1, &token, ctx);
+        $f(&mut interface, &token, listing, ctx);
+        clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
+        std::unit_test::destroy(token);
+        std::unit_test::destroy(interface);
+    }
+
+    #[test]
+    fun buy_takes_a_slice_and_lists_the_rest() {
+        with_listing!(|interface, token, listing, ctx| {
+            let mut payment = coin::mint_for_testing<sui::sui::SUI>(10_000, ctx);
+            let asset = buy(interface, listing, 60, 180, 40, &mut payment, ctx);
+            assert!(hummingbird_asset::get_start_time(&asset) == 60 && hummingbird_asset::get_exp_time(&asset) == 180);
+            assert!(hummingbird_asset::get_bandwidth(&asset) == 40);
+            assert!(payment.burn_for_testing() == 10_000 - 120 * 40);
+            // Before, after, and the remaining bandwidth of the bought interval.
+            assert!(registry::interface_listings(interface).length() == 3);
+            hummingbird_asset::destroy(asset);
+            let _ = token;
+        });
+    }
+
+    #[test]
+    fun delist_returns_the_asset() {
+        with_listing!(|interface, token, listing, _ctx| {
+            hummingbird_asset::destroy(delist<sui::sui::SUI>(interface, listing, token));
+            assert!(registry::interface_listings(interface).is_empty());
+        });
+    }
 }

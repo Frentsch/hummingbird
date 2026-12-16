@@ -411,6 +411,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           expTime:   BigInt(asset.stopsAtExactly!.seconds),
           bandwidth: asset.bandwidthExact,
           coinType:  state.config.market.coinType,
+          buyer,
         }, budget);
       }
       

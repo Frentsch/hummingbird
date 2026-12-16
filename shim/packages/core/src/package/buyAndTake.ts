@@ -11,7 +11,7 @@ export interface BuyAndTakeParams {
   bandwidth: number;
   maxPrice: bigint;
   coinType: string;
-  /** Receives the unspent part of maxPrice, in its address balance. */
+  /** Receives the asset and, in its address balance, the unspent part of maxPrice. */
   buyer: string;
   /** Pay with this coin object instead of drawing maxPrice from the buyer's balance. */
   paymentCoinId?: string;
@@ -20,7 +20,7 @@ export interface BuyAndTakeParams {
 export function buildBuyAndTake(params: BuyAndTakeParams): Transaction {
   const tx = new Transaction();
   if (params.paymentCoinId) {
-    // buy_and_take takes the payment by reference, so the coin keeps its change.
+    // buy takes the payment by reference, so the coin keeps its change.
     addBuyAndTake(tx, params, tx.object(params.paymentCoinId));
     return tx;
   }
@@ -50,11 +50,11 @@ export function addReturnChange(
 
 export function addBuyAndTake(
   tx: Transaction,
-  params: Omit<BuyAndTakeParams, 'maxPrice' | 'buyer' | 'paymentCoinId'>,
+  params: Omit<BuyAndTakeParams, 'maxPrice' | 'paymentCoinId'>,
   coin: TransactionArgument,
 ): void {
-  tx.moveCall({
-    target: moveTarget(params.packageId, 'buyAndTake'),
+  const asset = tx.moveCall({
+    target: moveTarget(params.packageId, 'buy'),
     typeArguments: [params.coinType ?? DEFAULT_COIN_TYPE],
     arguments: [
       tx.object(params.interfaceObjectId),
@@ -65,4 +65,5 @@ export function addBuyAndTake(
       coin,
     ],
   });
+  tx.transferObjects([asset], params.buyer);
 }

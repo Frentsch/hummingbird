@@ -57,10 +57,7 @@ module hummingbird::registry {
             id: object::new(ctx),
             as_registries: bag::new(ctx),
         });
-        transfer::transfer(
-            MarketAdminCap { id: object::new(ctx) },
-            tx_context::sender(ctx),
-        );
+        transfer::transfer(MarketAdminCap { id: object::new(ctx) }, ctx.sender());
     }
 
     // --- AS registration ---
@@ -97,7 +94,7 @@ module hummingbird::registry {
 
     /// Register an AS on behalf of `recipient`. Only callable by the holder
     /// of `MarketAdminCap`, which is the off-chain auth server.
-    public entry fun register_as_for(
+    entry fun register_as_for(
         _cap: &MarketAdminCap,
         global: &mut GlobalRegistry,
         isd_as_id: u64,
@@ -111,7 +108,7 @@ module hummingbird::registry {
 
     // --- Create new interface ---
 
-    public fun create_interface(
+    entry fun create_interface(
         as_registry: &mut AsRegistry,
         cap: &AsAuthCap,
         interface_id: u32,
@@ -136,24 +133,24 @@ module hummingbird::registry {
         transfer::share_object(interface);
     }
 
-   
-    // --- Lookup helpers (read-only, used by clients and other modules) ---
+    // --- Helpers for the other modules ---
 
-    public fun get_as_registry_id(global: &GlobalRegistry, isd_as_id: u64): ID {
-        *bag::borrow<u64, ID>(&global.as_registries, isd_as_id)
+    public(package) fun cap_isd_as_id(cap: &AsAuthCap): u64 { cap.isd_as_id }
+    public(package) fun cap_exp(cap: &AsAuthCap): u64 { cap.exp }
+    public(package) fun interface_isd_as_id(inter: &Interface): u64 { inter.isd_as_id }
+    public(package) fun interface_id(inter: &Interface): u32 { inter.interface_id }
+    /// Never make this public: whoever can call it can take any listing out of the market.
+    public(package) fun interface_listings(inter: &mut Interface): &mut ObjectBag { &mut inter.listings }
+
+    // --- Tests ---
+
+    #[test_only]
+    public(package) fun interface_for_testing(isd_as_id: u64, interface_id: u32, ctx: &mut TxContext): Interface {
+        Interface { id: object::new(ctx), isd_as_id, interface_id, listings: object_bag::new(ctx) }
     }
 
-    public fun get_interface_id(
-        as_registry: &AsRegistry,
-        interface_id: u32,
-    ): ID {
-        *bag::borrow<u32, ID>(&as_registry.interfaces, interface_id)
+    #[test_only]
+    public(package) fun cap_for_testing(isd_as_id: u64, exp: u64, ctx: &mut TxContext): AsAuthCap {
+        AsAuthCap { id: object::new(ctx), isd_as_id, exp }
     }
-
-    public fun cap_isd_as_id(cap: &AsAuthCap): u64 { cap.isd_as_id }
-    public fun cap_exp(cap: &AsAuthCap): u64 { cap.exp}
-    public fun as_registry_isd_as_id(r: &AsRegistry): u64 { r.isd_as_id }
-    public fun interface_isd_as_id(inter: &Interface): u64 { inter.isd_as_id }
-    public fun interface_id(inter: &Interface): u32 { inter.interface_id }
-    public fun interface_listings(inter: &mut Interface): &mut ObjectBag{ &mut inter.listings }
 }

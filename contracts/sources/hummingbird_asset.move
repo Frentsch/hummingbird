@@ -124,19 +124,15 @@ module hummingbird::hummingbird_asset {
 
     // --- Getters ---
 
-    public fun get_isd_as_id(a: &HummingbirdAsset): u64 { a.isd_as_id }
-    public fun get_ingress_id(a: &HummingbirdAsset): Option<u32> { a.if_ingress_id }
-    public fun get_egress_id(a: &HummingbirdAsset): Option<u32> { a.if_egress_id }
-    public fun get_bandwidth(a: &HummingbirdAsset): u32 { a.bandwidth }
-    public fun get_start_time(a: &HummingbirdAsset): u64 { a.start_time }
-    public fun get_exp_time(a: &HummingbirdAsset): u64 { a.exp_time }
-    public fun get_time_granularity(a: &HummingbirdAsset): u64 { a.time_granularity }
-    public fun get_time_min_duration(a: &HummingbirdAsset): u64 { a.time_min_duration }
-    public fun get_time_max_duration(a: &HummingbirdAsset): u64 { a.time_max_duration }
-    public fun get_bandwidth_min(a: &HummingbirdAsset): u32 { a.bandwidth_min }
-    public fun get_bandwidth_max(a: &HummingbirdAsset): u32 { a.bandwidth_max}
-    public fun get_issuer(a: &HummingbirdAsset): address { a.issuer }
-    public fun get_router_only(a: &HummingbirdAsset): bool { a.router_only }
+    public(package) fun get_isd_as_id(a: &HummingbirdAsset): u64 { a.isd_as_id }
+    public(package) fun get_ingress_id(a: &HummingbirdAsset): Option<u32> { a.if_ingress_id }
+    public(package) fun get_egress_id(a: &HummingbirdAsset): Option<u32> { a.if_egress_id }
+    public(package) fun get_bandwidth(a: &HummingbirdAsset): u32 { a.bandwidth }
+    public(package) fun get_start_time(a: &HummingbirdAsset): u64 { a.start_time }
+    public(package) fun get_exp_time(a: &HummingbirdAsset): u64 { a.exp_time }
+    public(package) fun get_time_granularity(a: &HummingbirdAsset): u64 { a.time_granularity }
+    public(package) fun get_bandwidth_min(a: &HummingbirdAsset): u32 { a.bandwidth_min }
+    public(package) fun get_bandwidth_max(a: &HummingbirdAsset): u32 { a.bandwidth_max}
 
     // --- Issue / destroy ---
 
@@ -196,7 +192,7 @@ module hummingbird::hummingbird_asset {
         object::delete(id);
     }
 
-    public fun destroy_reservation(r: Reservation) {
+    entry fun destroy_reservation(r: Reservation) {
         let Reservation { id, .. } = r;
         object::delete(id)
     }
@@ -266,7 +262,7 @@ module hummingbird::hummingbird_asset {
     }
 
     /// Fuse two assets in time (contiguous windows, same interface, identical bandwidth).
-    public fun fuse_time(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
+    fun fuse_time(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
         assert!(is_same_interface(first, &second), EWrongInterfaceFuse);
         assert!(
             are_consecutive(first, &second),
@@ -288,7 +284,7 @@ module hummingbird::hummingbird_asset {
     }
 
     /// Fuse two assets in bandwidth (identical time windows, same interface).
-    public fun fuse_bandwidth(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
+    fun fuse_bandwidth(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
         assert!(is_same_interface(first, &second), EWrongInterfaceFuse);
         assert!(are_overlapping(first, &second), ENonOverlappingAssets);
         let HummingbirdAsset {
@@ -359,7 +355,7 @@ module hummingbird::hummingbird_asset {
     /// AS commits to answering the request: the buyer cannot reclaim the assets for the next
     /// ACCEPT_LOCK_MS. Works once per request, so the AS cannot hold the assets back by
     /// accepting again. The AS should create the reservation only after this succeeded.
-    public fun accept_redemption(req: &mut RedeemRequest, clock: &Clock, ctx: &TxContext) {
+    entry fun accept_redemption(req: &mut RedeemRequest, clock: &Clock, ctx: &TxContext) {
         assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
         assert!(!req.accepted, EAlreadyAccepted);
         let now = clock.timestamp_ms();
@@ -379,7 +375,7 @@ module hummingbird::hummingbird_asset {
     /// The arguments of a transaction are public even if it aborts. A delivery that loses
     /// against reclaim would leave the buyer with both the key and the assets, so the AS must
     /// not submit one close to the end of the lock.
-    public fun deliver_reservation(
+    entry fun deliver_reservation(
         req: RedeemRequest,
         encrypted_reservation: vector<u8>,
         res_id: u64,
@@ -421,14 +417,14 @@ module hummingbird::hummingbird_asset {
     }
 
     /// AS declines the request; the buyer gets the assets back right away.
-    public fun reject_redemption(req: RedeemRequest, error: String, ctx: &TxContext) {
+    entry fun reject_redemption(req: RedeemRequest, error: String, ctx: &TxContext) {
         assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
         event::emit(RedeemRequestRejected { redeem_request_id: object::id(&req), error });
         return_assets(req);
     }
 
     /// Buyer takes the assets back after the AS failed to accept or deliver in time.
-    public fun reclaim_assets(req: RedeemRequest, clock: &Clock, ctx: &TxContext) {
+    entry fun reclaim_assets(req: RedeemRequest, clock: &Clock, ctx: &TxContext) {
         assert!(ctx.sender() == req.buyer, EUnauthorized);
         assert!(clock.timestamp_ms() >= req.reclaimable_at_ms, ENotReclaimable);
         event::emit(RedeemRequestReclaimed { redeem_request_id: object::id(&req) });
