@@ -18,7 +18,7 @@ option go_package = "github.com/scionproto/scion/hummingbird/auth-server/gen/hum
 
 package proto.hummingbird.v1;
 
-import "crypto/v1/signed.proto";
+import "proto/crypto/v1/signed.proto";
 
 // Internal shim → auth-server API. Mirrors the public AccountService in
 // account.proto; the only structural difference is that CreateChallengeRequest

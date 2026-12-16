@@ -1,22 +1,19 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/sha256"
 	"fmt"
 	"log"
 
 	"connectrpc.com/connect"
-	cppb "github.com/scionproto/scion/hummingbird/auth-server/gen/control_plane/v1"
-	cryptopb "github.com/scionproto/scion/hummingbird/auth-server/gen/crypto/v1"
 	v1 "github.com/scionproto/scion/hummingbird/auth-server/gen/hummingbird/v1"
 	"github.com/scionproto/scion/hummingbird/auth-server/gen/hummingbird/v1/hummingbirdconnect"
 	"github.com/scionproto/scion/hummingbird/auth-server/internal/challenge"
 	"github.com/scionproto/scion/hummingbird/auth-server/internal/config"
 	"github.com/scionproto/scion/hummingbird/auth-server/internal/sui"
 	"github.com/scionproto/scion/hummingbird/auth-server/internal/trust"
-	"google.golang.org/protobuf/proto"
+	"github.com/scionproto/scion/pkg/addr"
 )
 
 // AccountServiceRegisterASProcedure is the Connect RPC procedure the AS client
@@ -29,11 +26,11 @@ type Handler struct {
 	cfg        *config.Config
 	challenges *challenge.Store
 	sui        *sui.Client
-	certs      *trust.CertPool
+	verifier   trust.Verifier
 }
 
-func New(cfg *config.Config, challenges *challenge.Store, suiClient *sui.Client, certs *trust.CertPool) *Handler {
-	return &Handler{cfg: cfg, challenges: challenges, sui: suiClient, certs: certs}
+func New(cfg *config.Config, challenges *challenge.Store, suiClient *sui.Client, verifier trust.Verifier) *Handler {
+	return &Handler{cfg: cfg, challenges: challenges, sui: suiClient, verifier: verifier}
 }
 
 func (h *Handler) CreateChallenge(
@@ -58,7 +55,7 @@ func (h *Handler) CreateChallenge(
 }
 
 func (h *Handler) RegisterAS(
-	_ context.Context,
+	ctx context.Context,
 	req *connect.Request[v1.ShimRegisterASRequest],
 ) (*connect.Response[v1.ShimRegisterASResponse], error) {
 	sm := req.Msg.SignedChallenge
@@ -67,78 +64,27 @@ func (h *Handler) RegisterAS(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("signed_challenge is required"))
 	}
 
-	// --- 1. Unpack the SignedMessage structure ---
-	// header_and_body is a serialized HeaderAndBodyInternal { header: bytes, body: bytes }
-	hab := &cryptopb.HeaderAndBodyInternal{}
-	if err := proto.Unmarshal(sm.HeaderAndBody, hab); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("decode header_and_body: %w", err))
-	}
-
-	hdr := &cryptopb.Header{}
-	if err := proto.Unmarshal(hab.Header, hdr); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("decode header: %w", err))
-	}
-
-	// --- 2. Parse VerificationKeyID to get the Subject Key ID and ISD-AS ---
-	// Header.verification_key_id is a serialized proto.control_plane.v1.VerificationKeyID,
-	// NOT the raw public key bytes.
-	var keyID cppb.VerificationKeyID
-	if err := proto.Unmarshal(hdr.VerificationKeyId, &keyID); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("decode verification_key_id: %w", err))
-	}
-	
-	// --- 3. Consume the challenge (validates ID and extracts nonce + ISD-AS) ---
+	// --- 1. Consume the challenge, which says what the AS had to sign ---
 	entry := h.challenges.Consume(req.Msg.Id)
 	if entry == nil {
 		return nil, connect.NewError(connect.CodeNotFound,
 			fmt.Errorf("challenge not found or expired"))
 	}
+	ia := addr.IA(entry.IsdAsID)
 
-	// Verify the ISD-AS in the signed key ID matches the challenge.
-	if keyID.IsdAs != entry.IsdAsID {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("ISD-AS mismatch: challenge for %d, signature from %d",
-				entry.IsdAsID, keyID.IsdAs))
+	// --- 2. Verify that the AS signed the nonce ---
+	body, err := h.verifier.Verify(ctx, ia, sm, []byte(req.Msg.Authority), []byte(AccountServiceRegisterASProcedure))
+	if err != nil {
+		log.Printf("registration of %s refused: %v", ia, err)
+		return nil, connect.NewError(connect.CodeUnauthenticated,
+			fmt.Errorf("no valid signature of %s: %w", ia, err))
 	}
-
-	// --- 4. Verify the signed body is the nonce ---
-	// hab.Body is the raw payload signed by the AS; it must equal the challenge nonce.
-	if string(hab.Body) != string(entry.Nonce) {
+	if !bytes.Equal(body, entry.Nonce) {
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("signed body does not match challenge nonce"))
 	}
 
-	// --- 5. Look up the trusted ECDSA certificate by SubjectKeyId ---
-	cert := h.certs.GetBySkid(keyID.SubjectKeyId)
-	if cert == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated,
-			fmt.Errorf("no trusted certificate for subject key ID %x (ISD-AS %d)",
-				keyID.SubjectKeyId, keyID.IsdAs))
-	}
-	ecdsaPub, ok := cert.PublicKey.(*ecdsa.PublicKey)
-	if !ok {
-		return nil, connect.NewError(connect.CodeInternal,
-			fmt.Errorf("certificate public key is not ECDSA"))
-	}
-
-	// --- 6. Verify the ECDSA-SHA256 signature ---
-	// SCION signs: SHA256(header_and_body || authority || procedure_name)
-	// associated_data order matches client.go: [authority, procedure]
-	h256 := sha256.New()
-	h256.Write(sm.HeaderAndBody)
-	h256.Write([]byte(req.Msg.Authority))
-	h256.Write([]byte(AccountServiceRegisterASProcedure))
-	digest := h256.Sum(nil)
-
-	if !ecdsa.VerifyASN1(ecdsaPub, digest, sm.Signature) {
-		return nil, connect.NewError(connect.CodeUnauthenticated,
-			fmt.Errorf("ECDSA signature verification failed"))
-	}
-
-	// --- 7. On-chain registration ---
+	// --- 3. On-chain registration ---
 	asAuthCapID, err := h.sui.RegisterAsFor(
 		h.cfg.Sui.PackageID,
 		h.cfg.Sui.OriginalPackageID,
@@ -151,7 +97,7 @@ func (h *Handler) RegisterAS(
 		return nil, connect.NewError(connect.CodeInternal,
 			fmt.Errorf("on-chain registration failed: %w", err))
 	}
-	log.Printf("registered ISD-AS %d: new AsAuthCap %s", entry.IsdAsID, asAuthCapID)
+	log.Printf("registered %s: new AsAuthCap %s", ia, asAuthCapID)
 
 	return connect.NewResponse(&v1.ShimRegisterASResponse{AuthCapId: asAuthCapID, IsdAsId: entry.IsdAsID}), nil
 }

@@ -16,12 +16,12 @@
 // versions:
 // 	protoc-gen-go v1.36.11
 // 	protoc        (unknown)
-// source: hummingbird/v1/registration.proto
+// source: proto/hummingbird/v1/registration.proto
 
 package hummingbird
 
 import (
-	v1 "github.com/scionproto/scion/hummingbird/auth-server/gen/crypto/v1"
+	crypto "github.com/scionproto/scion/pkg/proto/crypto"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -50,7 +50,7 @@ type ShimCreateChallengeRequest struct {
 
 func (x *ShimCreateChallengeRequest) Reset() {
 	*x = ShimCreateChallengeRequest{}
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[0]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62,7 +62,7 @@ func (x *ShimCreateChallengeRequest) String() string {
 func (*ShimCreateChallengeRequest) ProtoMessage() {}
 
 func (x *ShimCreateChallengeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[0]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75,7 +75,7 @@ func (x *ShimCreateChallengeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShimCreateChallengeRequest.ProtoReflect.Descriptor instead.
 func (*ShimCreateChallengeRequest) Descriptor() ([]byte, []int) {
-	return file_hummingbird_v1_registration_proto_rawDescGZIP(), []int{0}
+	return file_proto_hummingbird_v1_registration_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *ShimCreateChallengeRequest) GetIa() uint64 {
@@ -103,7 +103,7 @@ type ShimCreateChallengeResponse struct {
 
 func (x *ShimCreateChallengeResponse) Reset() {
 	*x = ShimCreateChallengeResponse{}
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[1]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -115,7 +115,7 @@ func (x *ShimCreateChallengeResponse) String() string {
 func (*ShimCreateChallengeResponse) ProtoMessage() {}
 
 func (x *ShimCreateChallengeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[1]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -128,7 +128,7 @@ func (x *ShimCreateChallengeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShimCreateChallengeResponse.ProtoReflect.Descriptor instead.
 func (*ShimCreateChallengeResponse) Descriptor() ([]byte, []int) {
-	return file_hummingbird_v1_registration_proto_rawDescGZIP(), []int{1}
+	return file_proto_hummingbird_v1_registration_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *ShimCreateChallengeResponse) GetId() string {
@@ -150,7 +150,7 @@ func (x *ShimCreateChallengeResponse) GetValue() []byte {
 type ShimRegisterASRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	SignedChallenge *v1.SignedMessage      `protobuf:"bytes,2,opt,name=signed_challenge,json=signedChallenge,proto3" json:"signed_challenge,omitempty"`
+	SignedChallenge *crypto.SignedMessage  `protobuf:"bytes,2,opt,name=signed_challenge,json=signedChallenge,proto3" json:"signed_challenge,omitempty"`
 	// HTTP :authority header from the original AS → shim connection.
 	// Included in the ECDSA signature as associated data.
 	Authority     string `protobuf:"bytes,3,opt,name=authority,proto3" json:"authority,omitempty"`
@@ -160,7 +160,7 @@ type ShimRegisterASRequest struct {
 
 func (x *ShimRegisterASRequest) Reset() {
 	*x = ShimRegisterASRequest{}
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[2]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -172,7 +172,7 @@ func (x *ShimRegisterASRequest) String() string {
 func (*ShimRegisterASRequest) ProtoMessage() {}
 
 func (x *ShimRegisterASRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[2]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -185,7 +185,7 @@ func (x *ShimRegisterASRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShimRegisterASRequest.ProtoReflect.Descriptor instead.
 func (*ShimRegisterASRequest) Descriptor() ([]byte, []int) {
-	return file_hummingbird_v1_registration_proto_rawDescGZIP(), []int{2}
+	return file_proto_hummingbird_v1_registration_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ShimRegisterASRequest) GetId() string {
@@ -195,7 +195,7 @@ func (x *ShimRegisterASRequest) GetId() string {
 	return ""
 }
 
-func (x *ShimRegisterASRequest) GetSignedChallenge() *v1.SignedMessage {
+func (x *ShimRegisterASRequest) GetSignedChallenge() *crypto.SignedMessage {
 	if x != nil {
 		return x.SignedChallenge
 	}
@@ -220,7 +220,7 @@ type ShimRegisterASResponse struct {
 
 func (x *ShimRegisterASResponse) Reset() {
 	*x = ShimRegisterASResponse{}
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[3]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -232,7 +232,7 @@ func (x *ShimRegisterASResponse) String() string {
 func (*ShimRegisterASResponse) ProtoMessage() {}
 
 func (x *ShimRegisterASResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hummingbird_v1_registration_proto_msgTypes[3]
+	mi := &file_proto_hummingbird_v1_registration_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -245,7 +245,7 @@ func (x *ShimRegisterASResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShimRegisterASResponse.ProtoReflect.Descriptor instead.
 func (*ShimRegisterASResponse) Descriptor() ([]byte, []int) {
-	return file_hummingbird_v1_registration_proto_rawDescGZIP(), []int{3}
+	return file_proto_hummingbird_v1_registration_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ShimRegisterASResponse) GetAuthCapId() string {
@@ -262,11 +262,11 @@ func (x *ShimRegisterASResponse) GetIsdAsId() uint64 {
 	return 0
 }
 
-var File_hummingbird_v1_registration_proto protoreflect.FileDescriptor
+var File_proto_hummingbird_v1_registration_proto protoreflect.FileDescriptor
 
-const file_hummingbird_v1_registration_proto_rawDesc = "" +
+const file_proto_hummingbird_v1_registration_proto_rawDesc = "" +
 	"\n" +
-	"!hummingbird/v1/registration.proto\x12\x14proto.hummingbird.v1\x1a\x16crypto/v1/signed.proto\"M\n" +
+	"'proto/hummingbird/v1/registration.proto\x12\x14proto.hummingbird.v1\x1a\x1cproto/crypto/v1/signed.proto\"M\n" +
 	"\x1aShimCreateChallengeRequest\x12\x0e\n" +
 	"\x02ia\x18\x01 \x01(\x04R\x02ia\x12\x1f\n" +
 	"\vsui_address\x18\x02 \x01(\tR\n" +
@@ -287,26 +287,26 @@ const file_hummingbird_v1_registration_proto_rawDesc = "" +
 	"RegisterAS\x12+.proto.hummingbird.v1.ShimRegisterASRequest\x1a,.proto.hummingbird.v1.ShimRegisterASResponse\"\x00BTZRgithub.com/scionproto/scion/hummingbird/auth-server/gen/hummingbird/v1;hummingbirdb\x06proto3"
 
 var (
-	file_hummingbird_v1_registration_proto_rawDescOnce sync.Once
-	file_hummingbird_v1_registration_proto_rawDescData []byte
+	file_proto_hummingbird_v1_registration_proto_rawDescOnce sync.Once
+	file_proto_hummingbird_v1_registration_proto_rawDescData []byte
 )
 
-func file_hummingbird_v1_registration_proto_rawDescGZIP() []byte {
-	file_hummingbird_v1_registration_proto_rawDescOnce.Do(func() {
-		file_hummingbird_v1_registration_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_hummingbird_v1_registration_proto_rawDesc), len(file_hummingbird_v1_registration_proto_rawDesc)))
+func file_proto_hummingbird_v1_registration_proto_rawDescGZIP() []byte {
+	file_proto_hummingbird_v1_registration_proto_rawDescOnce.Do(func() {
+		file_proto_hummingbird_v1_registration_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_proto_hummingbird_v1_registration_proto_rawDesc), len(file_proto_hummingbird_v1_registration_proto_rawDesc)))
 	})
-	return file_hummingbird_v1_registration_proto_rawDescData
+	return file_proto_hummingbird_v1_registration_proto_rawDescData
 }
 
-var file_hummingbird_v1_registration_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
-var file_hummingbird_v1_registration_proto_goTypes = []any{
+var file_proto_hummingbird_v1_registration_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_proto_hummingbird_v1_registration_proto_goTypes = []any{
 	(*ShimCreateChallengeRequest)(nil),  // 0: proto.hummingbird.v1.ShimCreateChallengeRequest
 	(*ShimCreateChallengeResponse)(nil), // 1: proto.hummingbird.v1.ShimCreateChallengeResponse
 	(*ShimRegisterASRequest)(nil),       // 2: proto.hummingbird.v1.ShimRegisterASRequest
 	(*ShimRegisterASResponse)(nil),      // 3: proto.hummingbird.v1.ShimRegisterASResponse
-	(*v1.SignedMessage)(nil),            // 4: proto.crypto.v1.SignedMessage
+	(*crypto.SignedMessage)(nil),        // 4: proto.crypto.v1.SignedMessage
 }
-var file_hummingbird_v1_registration_proto_depIdxs = []int32{
+var file_proto_hummingbird_v1_registration_proto_depIdxs = []int32{
 	4, // 0: proto.hummingbird.v1.ShimRegisterASRequest.signed_challenge:type_name -> proto.crypto.v1.SignedMessage
 	0, // 1: proto.hummingbird.v1.ASRegistrationService.CreateChallenge:input_type -> proto.hummingbird.v1.ShimCreateChallengeRequest
 	2, // 2: proto.hummingbird.v1.ASRegistrationService.RegisterAS:input_type -> proto.hummingbird.v1.ShimRegisterASRequest
@@ -319,26 +319,26 @@ var file_hummingbird_v1_registration_proto_depIdxs = []int32{
 	0, // [0:1] is the sub-list for field type_name
 }
 
-func init() { file_hummingbird_v1_registration_proto_init() }
-func file_hummingbird_v1_registration_proto_init() {
-	if File_hummingbird_v1_registration_proto != nil {
+func init() { file_proto_hummingbird_v1_registration_proto_init() }
+func file_proto_hummingbird_v1_registration_proto_init() {
+	if File_proto_hummingbird_v1_registration_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hummingbird_v1_registration_proto_rawDesc), len(file_hummingbird_v1_registration_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_hummingbird_v1_registration_proto_rawDesc), len(file_proto_hummingbird_v1_registration_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_hummingbird_v1_registration_proto_goTypes,
-		DependencyIndexes: file_hummingbird_v1_registration_proto_depIdxs,
-		MessageInfos:      file_hummingbird_v1_registration_proto_msgTypes,
+		GoTypes:           file_proto_hummingbird_v1_registration_proto_goTypes,
+		DependencyIndexes: file_proto_hummingbird_v1_registration_proto_depIdxs,
+		MessageInfos:      file_proto_hummingbird_v1_registration_proto_msgTypes,
 	}.Build()
-	File_hummingbird_v1_registration_proto = out.File
-	file_hummingbird_v1_registration_proto_goTypes = nil
-	file_hummingbird_v1_registration_proto_depIdxs = nil
+	File_proto_hummingbird_v1_registration_proto = out.File
+	file_proto_hummingbird_v1_registration_proto_goTypes = nil
+	file_proto_hummingbird_v1_registration_proto_depIdxs = nil
 }

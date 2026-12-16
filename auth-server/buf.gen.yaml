@@ -1,8 +1,13 @@
 version: v2
+# The Go code of proto/crypto comes from the scion module.
+inputs:
+  - directory: .
+    paths:
+      - proto/hummingbird
 plugins:
   - local: protoc-gen-go
     out: gen
-    opt: paths=source_relative
+    opt: module=github.com/scionproto/scion/hummingbird/auth-server/gen
   - local: protoc-gen-connect-go
     out: gen
-    opt: paths=source_relative
+    opt: module=github.com/scionproto/scion/hummingbird/auth-server/gen

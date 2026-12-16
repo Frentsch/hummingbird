@@ -40,14 +40,14 @@ func main() {
 	}
 	log.Printf("signer address: %s", kp.SuiAddress)
 
-	certs, err := trust.LoadDir(cfg.TrustedCertsDir)
+	verifier, err := trust.LoadStatic(cfg.TrustedCertsDir)
 	if err != nil {
 		log.Fatalf("load trusted certs: %v", err)
 	}
 
 	suiClient := sui.NewClient(cfg.Sui.RPCURL, kp, cfg.Sui.GasBudget)
 	store := challenge.New(time.Duration(cfg.Challenge.TTLS) * time.Second)
-	handler := server.New(cfg, store, suiClient, certs)
+	handler := server.New(cfg, store, suiClient, verifier)
 
 	path, h := hummingbirdconnect.NewASRegistrationServiceHandler(
 		handler,

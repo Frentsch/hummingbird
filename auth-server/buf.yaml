@@ -1,8 +1,12 @@
 version: v2
 modules:
-  - path: proto
+  # The root, so that signed.proto has the same import path as in the scion repository.
+  - path: .
+    includes:
+      - proto
 lint:
   use:
     - DEFAULT
   except:
     - PACKAGE_VERSION_SUFFIX
+    - PACKAGE_DIRECTORY_MATCH
