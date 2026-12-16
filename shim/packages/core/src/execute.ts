@@ -152,7 +152,7 @@ async function send(
 
 function toTxResult(txn: ExecutedTransaction, submittedAt: number): TxResult {
   if (!txn.status.success) {
-    throw new SuiTransactionError(`Transaction failed: ${txn.status.error?.message ?? 'unknown error'}`, txn.digest);
+    throw new SuiTransactionError(`Transaction failed: ${txn.status.error?.message ?? 'unknown error'}`, txn.digest, { cause: txn.status.error });
   }
   if (!txn.effects) {
     throw new SuiTransactionError('Transaction executed but no effects returned', txn.digest);

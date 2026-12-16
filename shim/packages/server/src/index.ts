@@ -15,6 +15,7 @@ import {
 } from '@sui-shim/core';
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
+import { errorInterceptor } from './rpc/errors.js';
 import { handleRedeemRequest } from './rpc/handlers/redemption.js';
 import { recoverRedemptions } from './recovery.js';
 import { startReservationUpkeep } from './reservation-upkeep.js';
@@ -64,6 +65,7 @@ export async function startServer(configPath: string): Promise<void> {
       }
     },
     acceptCompression: [compressionGzip],
+    interceptors: [errorInterceptor],
   });
   
   const h1Server = createHttp1Server(rpcHandler as any);
@@ -82,6 +84,12 @@ export async function startServer(configPath: string): Promise<void> {
     socket.once('readable', peek);
   });
 
+  rpcServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(err.code === 'EADDRINUSE'
+      ? `Error: port ${config.market.grpcPort} is already in use. Stop the other program or change market.grpcPort in the config`
+      : err);
+    process.exit(1);
+  });
   rpcServer.listen(config.market.grpcPort, () => {
     console.log(`[debug] [gRPC/Connect] listening on port ${config.market.grpcPort} (HTTP/1.1 + HTTP/2)`);
   });

@@ -7,6 +7,7 @@ import { ASRegistrationService } from '../gen/hummingbird/v1/registration_connec
 import { ShimCreateChallengeRequest, ShimRegisterASRequest } from '../gen/hummingbird/v1/registration_pb.js';
 import { buildRegisterSeller, executeTransaction, extractCreatedObjectId, getObjectType, saveConfig, u64ToIsdAsId } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
+import { toConnectError } from '../errors.js';
 import { deriveObjectID } from '@mysten/sui/utils';
 import { bcs } from '@mysten/sui/bcs';
 
@@ -104,7 +105,9 @@ export function createRegistrationServiceImpl(
         return new RegisterASResponse({ jwtPublisher: 'dummy-token', jwtRedemption: 'dummy-token' });
       }catch(error) {
         if (error instanceof ConnectError) throw error;
-        throw new ConnectError(`AS registration failed: ${error}`, Code.Internal);
+        // The AS itself is registered by now; its config or seller token is missing.
+        const { rawMessage, code } = toConnectError(error);
+        throw new ConnectError(`The AS is registered, but finishing the setup failed: ${rawMessage}. Register again once this is fixed`, code);
       }
     },
   };

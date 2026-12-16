@@ -22,7 +22,7 @@ export function resolveSigner(keypairs: Keypair[], address?: string): Keypair {
   );
   if (!match) {
     throw new KeystoreError(
-      `No keypair found for address ${address}`,
+      `The keystore has no key for address ${address}. Check walletAddress and keystorePath in the config`,
     );
   }
   return match;

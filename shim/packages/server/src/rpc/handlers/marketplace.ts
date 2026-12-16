@@ -22,7 +22,6 @@ import {
 } from '../gen/hummingbird/v1/marketplace_pb.js';
 import { Timestamp } from '@bufbuild/protobuf';
 import { Transaction } from '@mysten/sui/transactions';
-import { SimulationError } from '@mysten/sui/client';
 import { normalizeStructTag, SUI_TYPE_ARG } from '@mysten/sui/utils';
 import {
   buildCreateListing,
@@ -37,8 +36,6 @@ import {
   getAllInterfacesOf,
   getAllRegistries,
   redeemFromAs,
-  RedemptionRejectedError,
-  RedemptionTimeoutError,
   insertReservation,
   queryReservations,
   buildCreateInterface,
@@ -51,9 +48,11 @@ import {
   deriveRegistryId,
   buildDelistAndDestroy,
   addReturnChange,
+  contractAbortOf,
 } from '@sui-shim/core';
 import type { HummingbirdAsset, ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
+import { toConnectError } from '../errors.js';
 import { bytesToSuiHex, ListingToQueryAsset, suiHexToBytes, SuiToRpcAsset } from '../helpers.js';
 
 const API_MAJOR_VERSION = 0;
@@ -114,7 +113,10 @@ function filterReservation(r: Reservation, req: FetchReservationsRequest): boole
 }
 
 async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAsset) : Promise<TxResult> {
-  if(!state.config.as.isdAsId || !state.config.as.asRegistryId || !state.config.as.asAuthCapId || !state.config.as.sellerAuthTokenId) throw new ConnectError('AS not registered.', Code.Unauthenticated);
+  if(!state.config.as.isdAsId || !state.config.as.asRegistryId || !state.config.as.asAuthCapId || !state.config.as.sellerAuthTokenId) {
+    const missing = (['isdAsId', 'asRegistryId', 'asAuthCapId', 'sellerAuthTokenId'] as const).filter(key => !state.config.as[key]);
+    throw new ConnectError(`The AS isn't registered: as.${missing.join(', as.')} not set in the config. Register the AS first`, Code.Unauthenticated);
+  }
       
       if(!state.config.sui.globalRegistryId) throw new ConnectError('No marketplace configured. Set the globalRegistryId in the config', Code.NotFound);
       if (asset.ifIdIngress === undefined && asset.ifIdEgress === undefined) {
@@ -143,12 +145,9 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
             })
           );
         }catch(error){
-          console.log(error);
-          if (error instanceof SimulationError && error.executionError?.$kind === 'MoveAbort') {
-            const {abortCode} = error.executionError.MoveAbort;
-            
-            if(abortCode=="2") throw new ConnectError('Unauthorized: invalid auth cap. Set the correct auth cap in the config', Code.FailedPrecondition);
-          }else throw error;
+          // Another publish may have created the interface in the meantime.
+          const abort = contractAbortOf(error);
+          if (abort?.module !== 'registry' || abort.code !== '1') throw error;
         }
       }
 
@@ -221,11 +220,10 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       const listings = await state.client.getObjects({
         objectIds: req.assets.map(u=>bytesToSuiHex(u.assetId)),
         include: { json: true}
-      }).catch(err => {
-        console.log(err)
-        return undefined
       });
-      if(!listings) throw new ConnectError("Failed to fetch listings", Code.Internal);
+      if (!state.config.as.sellerAuthTokenId) {
+        throw new ConnectError("The AS isn't registered: as.sellerAuthTokenId not set in the config. Register the AS first", Code.Unauthenticated);
+      }
 
       for(const update of assetUpdates){
         const operation = update.operation
@@ -251,7 +249,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             sellerAuthTokenId: state.config.as.sellerAuthTokenId!,
             coinType: state.config.market.coinType,
           })).then(_ => results.push({resultType: {case: "newId", value: new Uint8Array()}} as UpdateAssetResult))
-            .catch(error => results.push({resultType: {case: "error", value: `failed to complete transaction: ${error}`}} as UpdateAssetResult));
+            .catch(error => results.push({resultType: {case: "error", value: toConnectError(error).rawMessage}} as UpdateAssetResult));
         }else if(operation.case === "update"){
           //update = delete and create new. We could also do an update directly on chain, 
           // but if the interface id changes we would need to not only update the listing, 
@@ -271,7 +269,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
                 );
                 console.log(created);
                 results.push({resultType: {case: "newId", value: suiHexToBytes(created)}} as UpdateAssetResult)})
-            .catch(error => results.push({resultType: {case: "error", value: `failed to complete transaction: ${error}`}} as UpdateAssetResult));
+            .catch(error => results.push({resultType: {case: "error", value: toConnectError(error).rawMessage}} as UpdateAssetResult));
         }
       }
 
@@ -283,24 +281,14 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
     async publishAsset(req, _ctx) {
       const asset = req.asset;
       if(!asset) throw new ConnectError("Must specify Asset", Code.FailedPrecondition);
-      try{
-        const result = await publishAsset(state,new Transaction(),asset);
-  
-        const created = extractCreatedObjectId(
-          result,
-          getObjectType(state.config.sui.packageId, 'marketplace', `AssetListing<${state.config.market.coinType}>`),
-        );
-        
-        return new PublishAssetResponse({ assetId: suiHexToBytes(created) });
-      }catch(error){
-        console.log(error);
-        if (error instanceof SimulationError && error.executionError?.$kind === 'MoveAbort') {
-            const {abortCode} = error.executionError.MoveAbort;
-            
-            if(abortCode=="2") throw new ConnectError('Unauthorized: invalid auth cap. Make sure to register first', Code.FailedPrecondition);
-          }else throw error;
-        throw new ConnectError(`Failed to publish asset: ${error}`, Code.Internal);
-      }
+      const result = await publishAsset(state,new Transaction(),asset);
+
+      const created = extractCreatedObjectId(
+        result,
+        getObjectType(state.config.sui.packageId, 'marketplace', `AssetListing<${state.config.market.coinType}>`),
+      );
+
+      return new PublishAssetResponse({ assetId: suiHexToBytes(created) });
     },
 
     async searchAssets(_req, _ctx) {
@@ -342,34 +330,24 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             marketListings = await getAllListingsOf(interfaceObjId, state.config.market.coinType,state.client);
             
           } else {
-            try {
-              const interfaceIds = await getAllInterfacesOf(asRegistryId, state.client);
+            const interfaceIds = await getAllInterfacesOf(asRegistryId, state.client);
 
-              const listings: any[] = [];
-              for (const interfaceId of interfaceIds) {
-                const ls = await getAllListingsOf(interfaceId, state.config.market.coinType,state.client);
-                listings.push(...ls);
-              }
-              marketListings = listings
-            } catch (error) {
-              console.log(error);
-              throw new ConnectError(`Failed to fetch all Listings: ${error}`, Code.Internal);
+            const listings: any[] = [];
+            for (const interfaceId of interfaceIds) {
+              const ls = await getAllListingsOf(interfaceId, state.config.market.coinType,state.client);
+              listings.push(...ls);
             }
+            marketListings = listings
           }
         } else {
           const result: any[] = [];
-          try {
-            const asRegistries = await getAllRegistries(state.config.sui.globalRegistryId, state.client);
-            for (const asRegistry of asRegistries) {
-              const interfaces = await getAllInterfacesOf(asRegistry, state.client);
-              for (const interfaceId of interfaces) {
-                const listings = await getAllListingsOf(interfaceId, state.config.market.coinType, state.client);
-                result.push(...listings);
-              }
+          const asRegistries = await getAllRegistries(state.config.sui.globalRegistryId, state.client);
+          for (const asRegistry of asRegistries) {
+            const interfaces = await getAllInterfacesOf(asRegistry, state.client);
+            for (const interfaceId of interfaces) {
+              const listings = await getAllListingsOf(interfaceId, state.config.market.coinType, state.client);
+              result.push(...listings);
             }
-          } catch (error) {
-            console.log(error);
-            throw new ConnectError(`Failed to fetch all Listings: ${error}`, Code.Internal);
           }
           marketListings = result
         }
@@ -385,114 +363,102 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
     },
 
     async buyAssets(req, _ctx) {
-      try {
-        // TODO find a way to obtain isdAsId without needing to query 
+      const buyer = state.clientSigner.toSuiAddress();
+      // TODO find a way to obtain isdAsId without needing to query 
 
-        // Fetch all listing objects and wallet balance in parallel.
-        const [listingResults, balanceResult] = await Promise.all([
-          Promise.all(req.assets.map(asset => {
-            const listingId = bytesToSuiHex(asset.assetId);
-            return state.client.getObject({ objectId: listingId, include: { json: true } });
-          })),
-          state.client.getBalance({ owner: state.clientSigner.toSuiAddress(), coinType: state.config.market.coinType }),
-        ]);
-
-        type AssetMeta = { fields: Record<string, any>; interfaceObjectId: string; assetId: string; listingId: string; };
-        const metas: AssetMeta[] = req.assets.map((asset, i) => {
-          const fields = getObjectFields(listingResults[i]!);
-          const interfaceObjectId = fields['interface'] as string;
-          const assetId = (fields['asset'] as Record<string, any>)['id'] as string;
+      // Fetch all listing objects and wallet balance in parallel.
+      const [listingResults, balanceResult] = await Promise.all([
+        Promise.all(req.assets.map(asset => {
           const listingId = bytesToSuiHex(asset.assetId);
-          return { fields, interfaceObjectId, assetId, listingId };
-        });
-        
-        const tx = new Transaction();
-        const budget = tx.coin({balance: req.maxPrice, type: state.config.market.coinType})
-
-        
-        for (const [meta, asset] of metas.map((m, i) => [m, req.assets[i]!] as const)) {
-          if(!(asset.startsAtExactly && asset.stopsAtExactly)){
-            throw new ConnectError(`Invalid interval for asset ${asset.assetId}`);
-          }
-          addBuyAndTake(tx, {
-            packageId: state.config.sui.packageId,
-            interfaceObjectId: meta.interfaceObjectId,
-            listingId: bytesToSuiHex(asset.assetId),
-            startTime: BigInt(asset.startsAtExactly!.seconds),
-            expTime:   BigInt(asset.stopsAtExactly!.seconds),
-            bandwidth: asset.bandwidthExact,
-            coinType:  state.config.market.coinType,
-          }, budget);
-        }
-        
-        addReturnChange(tx, budget, state.config.market.coinType, state.clientSigner.toSuiAddress());
-
-        const result = await executeTransaction(state.client, state.clientSigner, tx);
-
-        // cost is the price paid for the assets, in the market's coin and base unit (the unit
-        // max_price and listing prices use). Gas is not part of it: it is always paid in SUI,
-        // which need not be the market's coin. When the market's coin is SUI, the buyer's
-        // balance change includes the gas, so add it back.
-        const buyer = state.clientSigner.toSuiAddress();
-        const marketCoin = normalizeStructTag(state.config.market.coinType);
-        const balanceChange = result.balanceChanges
-          .filter(c => c.address === buyer && normalizeStructTag(c.coinType) === marketCoin)
-          .reduce((sum, c) => sum + BigInt(c.amount), 0n);
-        let cost = -balanceChange;
-        if (marketCoin === normalizeStructTag(SUI_TYPE_ARG)) {
-          const gas = result.effects.gasUsed;
-          cost -= BigInt(gas.computationCost) + BigInt(gas.storageCost) - BigInt(gas.storageRebate);
-        }
-        if (cost < 0n) {
-          console.warn(`computed a negative purchase cost (${cost}); reporting 0`);
-          cost = 0n;
-        }
-        
-        const boughtIds = result.effects.changedObjects
-          .filter(obj => result.objectTypes[obj.objectId]?.includes("hummingbird_asset::HummingbirdAsset"))
-          .map(obj => obj.objectId);
-
-        // Return the assets in request order (spec): match each requested slice to the
-        // bought asset with the same AS, interfaces, interval and bandwidth.
-        const ordered = matchInOrder(
-          metas.map((meta, i) => ({ listed: parseHummingbirdAssetFields(meta.fields['asset'] as Record<string, unknown>), req: req.assets[i]! })),
-          await readAssets(state, boughtIds),
-          ({ listed, req: r }, { asset }) =>
-            asset.isdAsId === listed.isdAsId
-            && asset.ifIngressId === listed.ifIngressId
-            && asset.ifEgressId === listed.ifEgressId
-            && asset.startTime === r.startsAtExactly!.seconds
-            && asset.expTime === r.stopsAtExactly!.seconds
-            && asset.bandwidth === BigInt(r.bandwidthExact),
+          return state.client.getObject({ objectId: listingId, include: { json: true } });
+        })),
+        state.client.getBalance({ owner: buyer, coinType: state.config.market.coinType }),
+      ]);
+      if (BigInt(balanceResult.balance.balance) < req.maxPrice) {
+        throw new ConnectError(
+          `max_price is ${req.maxPrice}, but the wallet ${buyer} holds only ${balanceResult.balance.balance} (in the smallest unit of ${state.config.market.coinType})`,
+          Code.FailedPrecondition,
         );
-        const bought = ordered.map(({ id }) => new BoughtAsset({ assetId: suiHexToBytes(id) }));
-        return new BuyAssetsResponse({ assets: bought, cost});
-      } catch (error) {
-        console.log(error);
-        if (error instanceof SimulationError && error.executionError?.$kind === 'MoveAbort') {
-            const {abortCode} = error.executionError.MoveAbort;
-            const MARKET_ERRORS: Record<string, string> = {
-              '1': "Invalid interval",
-              '2': 'Invalid Bandwidth',
-              '5': 'Insufficient Balance',
-            }
-            throw new ConnectError(MARKET_ERRORS[abortCode]??"Failed transaction on Marketplace", Code.InvalidArgument);
-          }
-        throw error;
       }
 
+      type AssetMeta = { fields: Record<string, any>; interfaceObjectId: string; assetId: string; listingId: string; };
+      const metas: AssetMeta[] = req.assets.map((asset, i) => {
+        const fields = getObjectFields(listingResults[i]!);
+        const interfaceObjectId = fields['interface'] as string;
+        const assetId = (fields['asset'] as Record<string, any>)['id'] as string;
+        const listingId = bytesToSuiHex(asset.assetId);
+        return { fields, interfaceObjectId, assetId, listingId };
+      });
+      
+      const tx = new Transaction();
+      const budget = tx.coin({balance: req.maxPrice, type: state.config.market.coinType})
+      
+      for (const [meta, asset] of metas.map((m, i) => [m, req.assets[i]!] as const)) {
+        if(!(asset.startsAtExactly && asset.stopsAtExactly)){
+          throw new ConnectError(`starts_at_exactly and stops_at_exactly must be set for asset ${meta.listingId}`, Code.InvalidArgument);
+        }
+        addBuyAndTake(tx, {
+          packageId: state.config.sui.packageId,
+          interfaceObjectId: meta.interfaceObjectId,
+          listingId: bytesToSuiHex(asset.assetId),
+          startTime: BigInt(asset.startsAtExactly!.seconds),
+          expTime:   BigInt(asset.stopsAtExactly!.seconds),
+          bandwidth: asset.bandwidthExact,
+          coinType:  state.config.market.coinType,
+        }, budget);
+      }
+      
+      addReturnChange(tx, budget, state.config.market.coinType, buyer);
+
+      const result = await executeTransaction(state.client, state.clientSigner, tx);
+
+      // cost is the price paid for the assets, in the market's coin and base unit (the unit
+      // max_price and listing prices use). Gas is not part of it: it is always paid in SUI,
+      // which need not be the market's coin. When the market's coin is SUI, the buyer's
+      // balance change includes the gas, so add it back.
+      const marketCoin = normalizeStructTag(state.config.market.coinType);
+      const balanceChange = result.balanceChanges
+        .filter(c => c.address === buyer && normalizeStructTag(c.coinType) === marketCoin)
+        .reduce((sum, c) => sum + BigInt(c.amount), 0n);
+      let cost = -balanceChange;
+      if (marketCoin === normalizeStructTag(SUI_TYPE_ARG)) {
+        const gas = result.effects.gasUsed;
+        cost -= BigInt(gas.computationCost) + BigInt(gas.storageCost) - BigInt(gas.storageRebate);
+      }
+      if (cost < 0n) {
+        console.warn(`computed a negative purchase cost (${cost}); reporting 0`);
+        cost = 0n;
+      }
+      
+      const boughtIds = result.effects.changedObjects
+        .filter(obj => result.objectTypes[obj.objectId]?.includes("hummingbird_asset::HummingbirdAsset"))
+        .map(obj => obj.objectId);
+
+      // Return the assets in request order (spec): match each requested slice to the
+      // bought asset with the same AS, interfaces, interval and bandwidth.
+      const ordered = matchInOrder(
+        metas.map((meta, i) => ({ listed: parseHummingbirdAssetFields(meta.fields['asset'] as Record<string, unknown>), req: req.assets[i]! })),
+        await readAssets(state, boughtIds),
+        ({ listed, req: r }, { asset }) =>
+          asset.isdAsId === listed.isdAsId
+          && asset.ifIngressId === listed.ifIngressId
+          && asset.ifEgressId === listed.ifEgressId
+          && asset.startTime === r.startsAtExactly!.seconds
+          && asset.expTime === r.stopsAtExactly!.seconds
+          && asset.bandwidth === BigInt(r.bandwidthExact),
+      );
+      const bought = ordered.map(({ id }) => new BoughtAsset({ assetId: suiHexToBytes(id) }));
+      return new BuyAssetsResponse({ assets: bought, cost});
     },
 
     async redeemAsset(req, _ctx) {
-      
-      try{
       var tx: Transaction;
       const publicKey = state.authKeypair.publicKey;
       var reservation: Record<string, any> = {};
       if(req.interfaces.case == "ifPairAssetId"){
         const interfacePairId = req.interfaces.value;
         
-        if(!interfacePairId) throw new ConnectError("Must specify if_pair_asset_id", Code.InvalidArgument);
+        if(!interfacePairId.length) throw new ConnectError("Must specify if_pair_asset_id", Code.InvalidArgument);
         const interfacePairAssetId = bytesToSuiHex(interfacePairId);
         const asset = await state.client.getObject({objectId: interfacePairAssetId, include: {json: true}});
         const pairAsset = getHummingbirdAsset(asset);
@@ -504,9 +470,9 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         tx  = buildRedeemPair({packageId: state.config.sui.packageId, interfacePairId: interfacePairAssetId, publicKey});
 
       }else{
-        const ingressAssetId = req.interfaces.value!.ingressAssetId;
-        const egressAssetId = req.interfaces.value!.egressAssetId;
-        if(!(ingressAssetId && egressAssetId)) throw new ConnectError("Must specify ingress and egress Id, or interface pair id", Code.FailedPrecondition);    
+        const ingressAssetId = req.interfaces.value?.ingressAssetId;
+        const egressAssetId = req.interfaces.value?.egressAssetId;
+        if(!(ingressAssetId?.length && egressAssetId?.length)) throw new ConnectError("Must specify both an ingress and an egress asset, or if_pair_asset_id", Code.InvalidArgument);
           const ingressId = bytesToSuiHex(ingressAssetId);
           const egressId = bytesToSuiHex(egressAssetId);
           
@@ -560,16 +526,6 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             bandwidthRounded: delivery.bwRounded,
             bwDataplaneEncoding: delivery.bwDataplaneEncoding,
           });
-        } catch (err) {
-          console.log(err);
-          if (err instanceof RedemptionTimeoutError) {
-            throw new ConnectError(err.message, Code.DeadlineExceeded);
-          }
-          if (err instanceof RedemptionRejectedError) {
-            throw new ConnectError(err.message, Code.Aborted);
-          }
-          throw err;
-        }
     },
 
     fetchReservations(req, _ctx) {
@@ -646,27 +602,22 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         }
       }
       
-      try {
-        const result = await executeTransaction(state.client, state.clientSigner, tx);
-        console.log(result);
-        const created = await readAssets(state,
-          result.effects.changedObjects.filter(c => c.idOperation === 'Created').map(c => c.objectId));
+      const result = await executeTransaction(state.client, state.clientSigner, tx);
+      console.log(result);
+      const created = await readAssets(state,
+        result.effects.changedObjects.filter(c => c.idOperation === 'Created').map(c => c.objectId));
 
-        // Return the assets in split order (spec). Each split cuts its piece off the original
-        // asset, which keeps the last piece: the latest interval, or the remaining bandwidth.
-        const ordered = req.splitOption.case === 'timeSplit'
-          ? [...created].sort((a, b) => (a.asset.startTime < b.asset.startTime ? -1 : 1))
-          : matchInOrder(createdBwSplits, created, (bw, { asset }) => asset.bandwidth === BigInt(bw));
-        return new SplitAssetResponse({ assetIds: [...ordered.map(({ id }) => suiHexToBytes(id)), req.assetId] });
-      }catch (error){
-        console.log(error)
-        throw new ConnectError(`${error}`, Code.Internal)
-      }
+      // Return the assets in split order (spec). Each split cuts its piece off the original
+      // asset, which keeps the last piece: the latest interval, or the remaining bandwidth.
+      const ordered = req.splitOption.case === 'timeSplit'
+        ? [...created].sort((a, b) => (a.asset.startTime < b.asset.startTime ? -1 : 1))
+        : matchInOrder(createdBwSplits, created, (bw, { asset }) => asset.bandwidth === BigInt(bw));
+      return new SplitAssetResponse({ assetIds: [...ordered.map(({ id }) => suiHexToBytes(id)), req.assetId] });
     },
 
     async combineAssets(req, _ctx) {
       if (req.assetIds.length < 2) {
-        throw new ConnectError("must specify at least 2 assets to combine")
+        throw new ConnectError("must specify at least 2 assets to combine", Code.InvalidArgument)
       }
       const mergeAssetId = bytesToSuiHex(req.assetIds[0]!);
 
@@ -679,14 +630,9 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           arguments: [tx.object(mergeAssetId), tx.object(bytesToSuiHex(assetId))],
         });
       }
-      try {
-        await executeTransaction(state.client, state.clientSigner, tx);
+      await executeTransaction(state.client, state.clientSigner, tx);
 
-        return new CombineAssetResponse({ assetId: suiHexToBytes(mergeAssetId) });
-      }catch (error) {
-        console.log(error);
-        throw new ConnectError(`${error}`, Code.Internal)
-      }
+      return new CombineAssetResponse({ assetId: suiHexToBytes(mergeAssetId) });
     },
   };
 }

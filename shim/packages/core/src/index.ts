@@ -1,4 +1,5 @@
 export * from './errors.js';
+export * from './explain-error.js';
 export * from './keystore/index.js';
 export * from './package/index.js';
 export { createSuiClient, createSuiGrpcClient } from './sui-client.js';

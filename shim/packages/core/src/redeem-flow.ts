@@ -6,6 +6,7 @@ import { decodeEscrowEvent, findRedemptionOutcome } from './escrow-events.js';
 import type { EscrowEvent, RedeemRequestAccepted, ReservationDelivered } from './escrow-events.js';
 import type { OpenRedeemRequest } from './escrow-requests.js';
 import { executeTransaction } from './execute.js';
+import { errorMessage } from './explain-error.js';
 import { buildReclaimAssets } from './package/escrow.js';
 import type { SuiGraphQLClient } from './sui-client.js';
 
@@ -101,7 +102,7 @@ async function waitOrReclaim(
       if (outcome) return deliveredOrThrow(outcome);
       if (performance.now() > giveUpAt) {
         throw new RedemptionTimeoutError(
-          `The AS did not deliver the reservation in time and reclaiming the assets failed. They are still in escrow in redeem request ${id}`,
+          `The AS did not deliver the reservation in time and reclaiming the assets failed: ${errorMessage(err)}. They are still in escrow in redeem request ${id}`,
           { cause: err },
         );
       }

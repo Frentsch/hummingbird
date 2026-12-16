@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import { errorMessage } from '@sui-shim/core';
 import { makeDaemonCommand } from './commands/daemon.js';
 import { makeCallCommand } from './commands/call.js';
 import { makeKeysCommand } from './commands/keys.js';
@@ -15,6 +16,6 @@ program.addCommand(makeKeysCommand());
 program.addCommand(createReservationsCommand());
 
 program.parseAsync(process.argv).catch((err: unknown) => {
-  console.error('Error:', err instanceof Error ? err.message : String(err));
+  console.error('Error:', errorMessage(err));
   process.exit(1);
 });
