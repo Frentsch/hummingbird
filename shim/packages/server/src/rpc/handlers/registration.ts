@@ -122,7 +122,9 @@ export function createRegistrationServiceImpl(
 // keep their code and message.
 function authServerError(error: unknown): ConnectError {
   const err = ConnectError.from(error);
-  if (err.code === Code.Unavailable || err.code === Code.Unknown) {
+  // Only connection errors have a cause. The auth-server itself also answers with Unavailable,
+  // when it can't get the trust material to check the AS's signature.
+  if (err.cause !== undefined && (err.code === Code.Unavailable || err.code === Code.Unknown)) {
     return new ConnectError(`Failed to reach the auth server: ${err.rawMessage}. Make sure it is running`, Code.Unavailable);
   }
   return new ConnectError(`auth-server: ${err.rawMessage}`, err.code);
