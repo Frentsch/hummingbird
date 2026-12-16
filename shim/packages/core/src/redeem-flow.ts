@@ -17,6 +17,7 @@ interface EscrowParams {
   listener: DeliveryListener;
   signer: Keypair;
   packageId: string;
+  typePackageId: string;
   /** When to stop trying to get either the reservation or the assets back. */
   timeoutMs: number;
 }
@@ -33,14 +34,14 @@ export interface RedeemFromAsParams extends EscrowParams {
  */
 export async function redeemFromAs(params: RedeemFromAsParams): Promise<ReservationDelivered> {
   const giveUpAt = performance.now() + params.timeoutMs;
-  const stream = params.listener.open(params.packageId);
+  const stream = params.listener.open(params.typePackageId);
   try {
     await stream.ready;
     // The answer comes from the fullnode's event stream, often before the indexer knows the request.
     // A reclaim waits for the indexer itself, like any later transaction of this wallet.
     const result = await executeTransaction(params.client, params.signer, params.tx, { waitUntilVisible: false });
     const request = result.events
-      .map(e => decodeEscrowEvent(params.packageId, e.eventType, e.bcs))
+      .map(e => decodeEscrowEvent(params.typePackageId, e.eventType, e.bcs))
       .find(e => e?.kind === 'received');
     if (request?.kind !== 'received') {
       throw new SuiTransactionError('The redeem transaction opened no redeem request', result.digest);
@@ -65,7 +66,7 @@ export interface ResumeRedemptionParams extends EscrowParams {
 export async function resumeRedemption(params: ResumeRedemptionParams): Promise<ReservationDelivered> {
   const { request } = params;
   const giveUpAt = performance.now() + params.timeoutMs;
-  const stream = params.listener.open(params.packageId);
+  const stream = params.listener.open(params.typePackageId);
   try {
     await stream.ready;
     // Compares with this machine's clock. If that is ahead, the reclaim fails and is retried.
@@ -79,7 +80,7 @@ export async function resumeRedemption(params: ResumeRedemptionParams): Promise<
 
 /** Wait for the request to end. Reclaims the assets if nothing happens for waitMs. */
 async function waitOrReclaim(
-  { client, signer, packageId }: EscrowParams,
+  { client, signer, packageId, typePackageId }: EscrowParams,
   stream: EscrowEventStream,
   id: string,
   giveUpAt: number,
@@ -98,7 +99,7 @@ async function waitOrReclaim(
       await executeTransaction(client, signer, buildReclaimAssets({ packageId, redeemRequestId: id }), { attempts: 1 });
     } catch (err) {
       // Either the request is (still) locked, or it ended and the stream missed it.
-      const outcome = await findRedemptionOutcome(client, packageId, id).catch(() => undefined);
+      const outcome = await findRedemptionOutcome(client, typePackageId, id).catch(() => undefined);
       if (outcome) return deliveredOrThrow(outcome);
       if (performance.now() > giveUpAt) {
         throw new RedemptionTimeoutError(

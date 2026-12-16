@@ -5,6 +5,7 @@ import {
   openDB,
   queryReservations,
   syncReservations,
+  typePackageId,
 } from '@sui-shim/core';
 import type { ReservationFilter } from '@sui-shim/core';
 import { makeCtx } from '../ctx.js';
@@ -94,7 +95,7 @@ export function createReservationsCommand(): Command {
       .action(async (opts: { config: string }) => {
         const ctx = await makeCtx(opts.config);
         const db = openDB(ctx.config.market.dbPath);
-        const params = { client: ctx.client, db, packageId: ctx.config.sui.packageId, signer: ctx.clientSigner };
+        const params = { client: ctx.client, db, packageId: ctx.config.sui.packageId, typePackageId: typePackageId(ctx.config), signer: ctx.clientSigner };
         const { stored, unreadable } = await syncReservations(params);
         console.log(`Stored ${stored} new reservation(s)`);
         for (const id of unreadable) console.log(`Cannot decrypt ${id}: it was not encrypted for this wallet's key`);

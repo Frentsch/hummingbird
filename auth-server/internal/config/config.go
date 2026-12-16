@@ -30,8 +30,11 @@ type KeystoreConfig struct {
 type SuiConfig struct {
 	// Sui fullnode gRPC target (host:port), e.g. fullnode.testnet.sui.io:443
 	RPCURL string `json:"rpcUrl"`
-	// Package ID of the deployed hummingbird Move package.
+	// Latest package ID of the hummingbird Move package, which is called.
 	PackageID string `json:"packageId"`
+	// Package ID of its first version, which stays part of all type names after an
+	// upgrade (optional; defaults to packageId, which is right until the first upgrade).
+	OriginalPackageID string `json:"originalPackageId,omitempty"`
 	// Object ID of the GlobalRegistry shared object.
 	GlobalRegistryID string `json:"globalRegistryId"`
 	// Object ID of the MarketAdminCap owned by the auth server's wallet.
@@ -56,6 +59,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.GRPC.Port == 0 {
 		cfg.GRPC.Port = 9092
+	}
+	if cfg.Sui.OriginalPackageID == "" {
+		cfg.Sui.OriginalPackageID = cfg.Sui.PackageID
 	}
 	if cfg.Sui.GasBudget == 0 {
 		cfg.Sui.GasBudget = 50_000_000

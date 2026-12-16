@@ -12,6 +12,8 @@ vi.mock('./execute.js', () => ({ executeTransaction }));
 const { syncReservations, deleteExpiredReservations } = await import('./reservation-sync.js');
 
 const PKG = '0x' + 'a'.repeat(64);
+/** After an upgrade: called instead of PKG, but not part of any type. */
+const CURRENT_PKG = '0x' + 'b'.repeat(64);
 const wallet = new Ed25519Keypair();
 const key = await deriveEncryptionKeypair(wallet);
 const otherKey = await deriveEncryptionKeypair(new Ed25519Keypair());
@@ -32,8 +34,8 @@ async function onChain(n: number, expTime: number, publicKey = key.publicKey) {
 }
 
 function setup(objects: unknown[]) {
-  const client = { listOwnedObjects: async () => ({ objects, hasNextPage: false, cursor: null }) } as unknown as SuiGraphQLClient;
-  return { client, db: openDB(':memory:'), packageId: PKG, signer: wallet };
+  const client = { listOwnedObjects: async ({ type }: { type: string }) => ({ objects: type.startsWith(`${PKG}::`) ? objects : [], hasNextPage: false, cursor: null }) } as unknown as SuiGraphQLClient;
+  return { client, db: openDB(':memory:'), packageId: CURRENT_PKG, typePackageId: PKG, signer: wallet };
 }
 
 const deletedIds = () => executeTransaction.mock.calls.map(([, , tx]) =>

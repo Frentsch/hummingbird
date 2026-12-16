@@ -5,6 +5,7 @@ import {
   RedemptionRejectedError,
   RedemptionTimeoutError,
   resumeRedemption,
+  typePackageId,
 } from '@sui-shim/core';
 import type { OpenRedeemRequest } from '@sui-shim/core';
 import type { AppState } from './state.js';
@@ -27,7 +28,7 @@ async function findOwnRequests(state: AppState): Promise<OpenRedeemRequest[]> {
   let requests: OpenRedeemRequest[] = [];
   for (let attempt = 1; attempt <= LOOKUP_ATTEMPTS; attempt++) {
     try {
-      const result = await listOpenRedeemRequests(state.client, state.config.sui.packageId, r => r.buyer === buyer);
+      const result = await listOpenRedeemRequests(state.client, typePackageId(state.config), r => r.buyer === buyer);
       requests = result.requests;
       // The indexer trails the chain. Once it has passed our start, it knows every request
       // that the earlier run opened.
@@ -50,6 +51,7 @@ async function recover(state: AppState, request: OpenRedeemRequest): Promise<voi
       listener: state.deliveryListener,
       signer: state.clientSigner,
       packageId: state.config.sui.packageId,
+      typePackageId: typePackageId(state.config),
       timeoutMs: state.config.client.timeoutSecs * 1000,
       request,
     });

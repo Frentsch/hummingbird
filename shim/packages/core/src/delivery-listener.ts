@@ -25,7 +25,7 @@ export class DeliveryListener {
     this.#grpc = grpcClient;
   }
 
-  open(packageId: string): EscrowEventStream {
+  open(typePackageId: string): EscrowEventStream {
     const abortController = new AbortController();
     const stream = this.#grpc.subscriptionService.subscribeCheckpoints(
       { readMask: { paths: ['transactions.events'] } },
@@ -44,7 +44,7 @@ export class DeliveryListener {
         for await (const { checkpoint } of stream.responses) {
           for (const tx of checkpoint?.transactions ?? []) {
             for (const e of tx.events?.events ?? []) {
-              const event = decodeEscrowEvent(packageId, e.eventType, e.contents?.value);
+              const event = decodeEscrowEvent(typePackageId, e.eventType, e.contents?.value);
               if (event) events.push(event);
             }
           }

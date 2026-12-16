@@ -49,6 +49,7 @@ import {
   buildDelistAndDestroy,
   addReturnChange,
   contractAbortOf,
+  typePackageId,
 } from '@sui-shim/core';
 import type { HummingbirdAsset, ReservationFilter, ReservationRow, TxResult } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
@@ -270,7 +271,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             .then(result =>  {
                 const created = extractCreatedObjectId(
                   result,
-                  getObjectType(state.config.sui.packageId, 'marketplace', `AssetListing<${state.config.market.coinType}>`),
+                  getObjectType(typePackageId(state.config), 'marketplace', `AssetListing<${state.config.market.coinType}>`),
                 );
                 console.log(created);
                 results.push({resultType: {case: "newId", value: suiHexToBytes(created)}} as UpdateAssetResult)})
@@ -290,7 +291,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
 
       const created = extractCreatedObjectId(
         result,
-        getObjectType(state.config.sui.packageId, 'marketplace', `AssetListing<${state.config.market.coinType}>`),
+        getObjectType(typePackageId(state.config), 'marketplace', `AssetListing<${state.config.market.coinType}>`),
       );
 
       return new PublishAssetResponse({ assetId: suiHexToBytes(created) });
@@ -303,7 +304,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         const objects = await listAllOwnedObjects(
           state.client,
           state.clientSigner.getPublicKey().toSuiAddress(),
-          getObjectType(state.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
+          getObjectType(typePackageId(state.config), "hummingbird_asset", "HummingbirdAsset"),
         );
 
         const ownedAssets: SearchAsset[] = objects
@@ -511,6 +512,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             listener: state.deliveryListener,
             signer: state.clientSigner,
             packageId: state.config.sui.packageId,
+            typePackageId: typePackageId(state.config),
             tx,
             timeoutMs: state.config.client.timeoutSecs * 1000,
           });

@@ -5,7 +5,7 @@ import { AccountService } from '../gen/hummingbird/v1/account_connect.js';
 import { CreateChallengeResponse, RegisterASResponse } from '../gen/hummingbird/v1/account_pb.js';
 import { ASRegistrationService } from '../gen/hummingbird/v1/registration_connect.js';
 import { ShimCreateChallengeRequest, ShimRegisterASRequest } from '../gen/hummingbird/v1/registration_pb.js';
-import { buildRegisterSeller, executeTransaction, extractCreatedObjectId, getObjectType, saveConfig, u64ToIsdAsId } from '@sui-shim/core';
+import { buildRegisterSeller, executeTransaction, extractCreatedObjectId, getObjectType, saveConfig, typePackageId, u64ToIsdAsId } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
 import { toConnectError } from '../errors.js';
 import { deriveObjectID } from '@mysten/sui/utils';
@@ -84,7 +84,7 @@ export function createRegistrationServiceImpl(
         }
         
         //create seller auth token if not exists
-        const sellerAuthTokenType = getObjectType(state.config.sui.packageId, 'marketplace', 'SellerAuthToken');
+        const sellerAuthTokenType = getObjectType(typePackageId(state.config), 'marketplace', 'SellerAuthToken');
         const { objects: sellerTokens } = await state.client.listOwnedObjects({
           owner: state.asSigner.getPublicKey().toSuiAddress(),
           type: sellerAuthTokenType,

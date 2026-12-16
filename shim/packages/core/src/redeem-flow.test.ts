@@ -18,6 +18,8 @@ vi.mock('./escrow-events.js', async (original) => ({
 const { redeemFromAs, resumeRedemption } = await import('./redeem-flow.js');
 
 const PKG = '0x' + 'a'.repeat(64);
+/** After an upgrade: called instead of PKG, but not part of any type. */
+const CURRENT_PKG = '0x' + 'b'.repeat(64);
 const ID = '0x' + '1'.repeat(64);
 const WALLET = '0x' + '2'.repeat(64);
 
@@ -52,7 +54,7 @@ function replay(events: (EscrowEvent | undefined)[]) {
 function run(events: (EscrowEvent | undefined)[], timeoutMs = 1_000) {
   const { listener, waits } = replay(events);
   const result = redeemFromAs({
-    client: {} as never, listener, signer: {} as never, packageId: PKG, tx: new Transaction(), timeoutMs,
+    client: {} as never, listener, signer: {} as never, packageId: CURRENT_PKG, typePackageId: PKG, tx: new Transaction(), timeoutMs,
   });
   return { result, waits };
 }
@@ -118,7 +120,7 @@ describe('resumeRedemption', () => {
     executeTransaction.mockReset();
     const { listener, waits } = replay(events);
     const result = resumeRedemption({
-      client: {} as never, listener, signer: {} as never, packageId: PKG, timeoutMs: 1_000,
+      client: {} as never, listener, signer: {} as never, packageId: CURRENT_PKG, typePackageId: PKG, timeoutMs: 1_000,
       request: {
         requestObjectId: ID, issuer: WALLET, buyer: WALLET, ia: 1n, ingressId: 0, egressId: 2, bandwidth: 100,
         startTime: 10n, expTime: 20n, accepted: false, reclaimableAtMs: Date.now() + reclaimableInMs,

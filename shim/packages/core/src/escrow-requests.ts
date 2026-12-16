@@ -62,7 +62,7 @@ interface RawRequest {
  */
 export async function listOpenRedeemRequests(
   client: SuiGraphQLClient,
-  packageId: string,
+  typePackageId: string,
   filter: (request: OpenRedeemRequest) => boolean,
 ): Promise<{ requests: OpenRedeemRequest[]; asOfMs: number }> {
   const requests: OpenRedeemRequest[] = [];
@@ -71,7 +71,7 @@ export async function listOpenRedeemRequests(
   for (;;) {
     const { data, errors }: { data?: unknown; errors?: readonly { message: string }[] } = await client.query({
       query: OPEN_REQUESTS_QUERY,
-      variables: { type: `${packageId}::hummingbird_asset::RedeemRequest`, cursor },
+      variables: { type: `${typePackageId}::hummingbird_asset::RedeemRequest`, cursor },
     });
     const page = data as OpenRequestsPage | undefined;
     if (errors?.length || !page) {

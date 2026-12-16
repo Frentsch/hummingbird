@@ -12,7 +12,10 @@ export const ConfigSchema = z.object({
     grpcUrl: z.string().optional(),
     gasBudget: z.number().int().min(0).default(5_000_000),
     keystorePath: z.string(),
+    // The current version of the contracts, which transactions call.
     packageId: z.string(),
+    // The first version. Types and events keep its ID after an upgrade. Default: packageId.
+    originalPackageId: z.string().optional(),
     globalRegistryId: z.string()
   }),
   as: z.object({
@@ -38,6 +41,11 @@ export const ConfigSchema = z.object({
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** The package ID in the names of the contracts' types and events, which upgrades don't change. */
+export function typePackageId(config: { sui: Pick<Config['sui'], 'packageId' | 'originalPackageId'> }): string {
+  return config.sui.originalPackageId ?? config.sui.packageId;
+}
 
 export async function loadConfig(path?: string): Promise<Config> {
   path = path ?? DEFAULT_CONFIG_PATH;

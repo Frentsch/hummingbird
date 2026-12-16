@@ -141,6 +141,7 @@ func (h *Handler) RegisterAS(
 	// --- 7. On-chain registration ---
 	asAuthCapID, err := h.sui.RegisterAsFor(
 		h.cfg.Sui.PackageID,
+		h.cfg.Sui.OriginalPackageID,
 		h.cfg.Sui.GlobalRegistryID,
 		h.cfg.Sui.MarketAdminCapID,
 		entry.IsdAsID,

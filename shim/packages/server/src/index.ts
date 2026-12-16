@@ -12,6 +12,7 @@ import {
   loadConfig,
   openDB,
   deriveEncryptionKeypair,
+  typePackageId,
 } from '@sui-shim/core';
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
@@ -48,7 +49,7 @@ export async function startServer(configPath: string): Promise<void> {
     authServerUrl: config.market.authServerUrl,
   };
 
-  const eventListener = new EventListener(client, grpcClient, config.sui.packageId, asSigner.getPublicKey().toSuiAddress(),
+  const eventListener = new EventListener(client, grpcClient, typePackageId(config), asSigner.getPublicKey().toSuiAddress(),
     (event) => handleRedeemRequest(state, event));
   eventListener.start();
 

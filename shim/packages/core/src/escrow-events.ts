@@ -115,17 +115,17 @@ const DECODERS: Record<string, (bytes: Uint8Array) => EscrowEvent> = {
   },
 };
 
-export function escrowEventType(packageId: string, name: string): string {
-  return `${packageId}::hummingbird_asset::${name}`;
+export function escrowEventType(typePackageId: string, name: string): string {
+  return `${typePackageId}::hummingbird_asset::${name}`;
 }
 
 /** Decode an event of the redemption escrow; undefined for any other event. */
 export function decodeEscrowEvent(
-  packageId: string,
+  typePackageId: string,
   eventType: string | undefined,
   bytes: Uint8Array | undefined,
 ): EscrowEvent | undefined {
-  const prefix = escrowEventType(packageId, '');
+  const prefix = escrowEventType(typePackageId, '');
   if (!eventType?.startsWith(prefix) || !bytes) return undefined;
   const decode = DECODERS[eventType.slice(prefix.length)];
   if (!decode) return undefined;
@@ -143,17 +143,17 @@ export function decodeEscrowEvent(
  */
 export async function findRedemptionOutcome(
   client: SuiGraphQLClient,
-  packageId: string,
+  typePackageId: string,
   requestObjectId: string,
 ): Promise<EscrowEvent | undefined> {
   for (const name of ['ReservationDelivered', 'RedeemRequestRejected', 'RedeemRequestReclaimed']) {
     const { events } = await client.listEvents({
-      filter: { eventType: escrowEventType(packageId, name) },
+      filter: { eventType: escrowEventType(typePackageId, name) },
       order: 'descending',
       limit: 50,
     });
     for (const e of events) {
-      const event = decodeEscrowEvent(packageId, e.eventType, e.bcs);
+      const event = decodeEscrowEvent(typePackageId, e.eventType, e.bcs);
       if (event?.requestObjectId === requestObjectId) return event;
     }
   }

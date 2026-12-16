@@ -17,6 +17,7 @@ export interface ReservationSyncParams {
   client: SuiGraphQLClient;
   db: SqliteDb;
   packageId: string;
+  typePackageId: string;
   /** The buyer wallet, which owns the reservations. */
   signer: Keypair;
 }
@@ -28,8 +29,8 @@ interface OnChainReservation {
   json: Record<string, unknown>;
 }
 
-async function listReservations({ client, packageId, signer }: ReservationSyncParams): Promise<OnChainReservation[]> {
-  const type = getObjectType(packageId, 'hummingbird_asset', 'Reservation');
+async function listReservations({ client, typePackageId, signer }: ReservationSyncParams): Promise<OnChainReservation[]> {
+  const type = getObjectType(typePackageId, 'hummingbird_asset', 'Reservation');
   const objects = await listAllOwnedObjects(client, signer.toSuiAddress(), type);
   return objects.flatMap(({ objectId, json }) => json
     ? [{ objectId, requestId: json['redeem_request_id'] as string, expTime: BigInt(json['exp_time'] as string), json }]

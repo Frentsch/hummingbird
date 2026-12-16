@@ -1,4 +1,4 @@
-import { deleteExpiredReservations, syncReservations } from '@sui-shim/core';
+import { deleteExpiredReservations, syncReservations, typePackageId } from '@sui-shim/core';
 import type { AppState } from './state.js';
 
 const INTERVAL_MS = 60 * 60 * 1000;
@@ -16,6 +16,7 @@ export function startReservationUpkeep(state: AppState): void {
       client: state.client,
       db: state.db,
       packageId: state.config.sui.packageId,
+      typePackageId: typePackageId(state.config),
       signer: state.clientSigner,
     };
     try {

@@ -185,8 +185,10 @@ func fetchGasCoin(ctx context.Context, state v2.StateServiceClient, address stri
 }
 
 // RegisterAsFor builds, signs, and executes registry::register_as_for on-chain.
+// It calls packageID, the latest package version; originalPackageID is the first version,
+// which the type of the created AsAuthCap keeps after an upgrade.
 // Returns the object ID of the created AsAuthCap on success.
-func (c *Client) RegisterAsFor(packageID, globalRegistryID, marketAdminCapID string, isdAsID uint64, recipient string) (string, error) {
+func (c *Client) RegisterAsFor(packageID, originalPackageID, globalRegistryID, marketAdminCapID string, isdAsID uint64, recipient string) (string, error) {
 	ctx := context.Background()
 
 	ledgerService, err := c.grpc.LedgerService(ctx)
@@ -270,7 +272,7 @@ func (c *Client) RegisterAsFor(packageID, globalRegistryID, marketAdminCapID str
 		}
 	}
 
-	suffix := packageID + "::registry::AsAuthCap"
+	suffix := originalPackageID + "::registry::AsAuthCap"
 	for _, obj := range executed.GetObjects().GetObjects() {
 		if created[obj.GetObjectId()] && strings.HasSuffix(obj.GetObjectType(), suffix) {
 			return obj.GetObjectId(), nil

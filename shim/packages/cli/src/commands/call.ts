@@ -29,6 +29,7 @@ import {
   deriveIfIdFromAS,
   deriveEncryptionKeypair,
   openSealed,
+  typePackageId,
 } from '@sui-shim/core';
 import type { SuiClientTypes } from '@mysten/sui/client';
 import { makeCtx, runTx } from '../ctx.js';
@@ -69,7 +70,7 @@ export function makeCallCommand(): Command {
       const ctx = await makeCtx(opts.config);
       const addr = opts.paymentAddress ?? getDefaultAddress(ctx);
       const result = await runTx(ctx, buildRegisterSeller({ packageId: ctx.config.sui.packageId, paymentAddress: addr}));
-      const sellerToken = extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId,"marketplace","SellerAuthToken"));
+      const sellerToken = extractCreatedObjectId(result, getObjectType(typePackageId(ctx.config),"marketplace","SellerAuthToken"));
       console.log(`Created Seller Token at ${sellerToken} for Address ${addr}`);
 
       if(opts.setActive){
@@ -106,7 +107,7 @@ export function makeCallCommand(): Command {
           }),
         );
 
-        const interfaceObjId = extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId, "registry","Interface"));
+        const interfaceObjId = extractCreatedObjectId(result, getObjectType(typePackageId(ctx.config), "registry","Interface"));
         console.log(`Created new Interface for ${ctx.config.as.isdAsId} at ${interfaceObjId}`);
 
         if(opts.save){
@@ -199,7 +200,7 @@ export function makeCallCommand(): Command {
             coinType: opts.coinType,
           }),
         );
-        console.log(`Successfully published listing at ${extractCreatedObjectId(result, getObjectType(ctx.config.sui.packageId, "marketplace", `AssetListing<${opts.coinType.toString()}>`))}`)
+        console.log(`Successfully published listing at ${extractCreatedObjectId(result, getObjectType(typePackageId(ctx.config), "marketplace", `AssetListing<${opts.coinType.toString()}>`))}`)
       },
     ),
   );
@@ -248,7 +249,7 @@ export function makeCallCommand(): Command {
           }),
           ctx.clientSigner,
         );
-        console.log(`Purchased asset ${extractCreatedObjectId(result,getObjectType(ctx.config.sui.packageId,"hummingbird_asset","HummingbirdAsset"))}`);
+        console.log(`Purchased asset ${extractCreatedObjectId(result,getObjectType(typePackageId(ctx.config),"hummingbird_asset","HummingbirdAsset"))}`);
       },
     ),
   );
@@ -278,6 +279,7 @@ export function makeCallCommand(): Command {
           listener: new DeliveryListener(grpcClient),
           signer: ctx.clientSigner,
           packageId: ctx.config.sui.packageId,
+          typePackageId: typePackageId(ctx.config),
           tx: buildRedeem({
             packageId: ctx.config.sui.packageId,
             ingressAssetId: opts.ingressAssetId,
@@ -468,7 +470,7 @@ export function makeCallCommand(): Command {
       const objects = await listAllOwnedObjects(
         ctx.client,
         ctx.clientSigner.toSuiAddress(),
-        getObjectType(ctx.config.sui.packageId, "hummingbird_asset", "HummingbirdAsset"),
+        getObjectType(typePackageId(ctx.config), "hummingbird_asset", "HummingbirdAsset"),
       );
 
       if (objects.length === 0) {
@@ -516,7 +518,7 @@ export function makeCallCommand(): Command {
       const ctx = await makeCtx(opts.config);
 
       const own = [ctx.signer.toSuiAddress(), ctx.clientSigner.toSuiAddress()];
-      const { requests } = await listOpenRedeemRequests(ctx.client, ctx.config.sui.packageId,
+      const { requests } = await listOpenRedeemRequests(ctx.client, typePackageId(ctx.config),
         r => own.includes(r.issuer) || own.includes(r.buyer));
 
       if (requests.length === 0) {

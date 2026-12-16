@@ -19,7 +19,7 @@ const INDEXER_LAG_MS = 3_000;
 export class EventListener {
   readonly #graphql: SuiGraphQLClient;
   readonly #grpc: SuiGrpcClient;
-  readonly #packageId: string;
+  readonly #typePackageId: string;
   readonly #myAddress: string;
   readonly #onRedeem: RedeemRequestHandler;
   /** The requests already reported, with the time from which the buyer can take the assets back. */
@@ -30,13 +30,13 @@ export class EventListener {
   constructor(
     graphqlClient: SuiGraphQLClient,
     grpcClient: SuiGrpcClient,
-    packageId: string,
+    typePackageId: string,
     myAddress: string,
     onRedeem: RedeemRequestHandler,
   ) {
     this.#graphql = graphqlClient;
     this.#grpc = grpcClient;
-    this.#packageId = packageId;
+    this.#typePackageId = typePackageId;
     this.#myAddress = myAddress.toLowerCase();
     this.#onRedeem = onRedeem;
   }
@@ -50,7 +50,7 @@ export class EventListener {
   }
 
   #decode(eventType: string | undefined, bytes: Uint8Array | undefined): RedeemRequestReceived | undefined {
-    const event = decodeEscrowEvent(this.#packageId, eventType, bytes);
+    const event = decodeEscrowEvent(this.#typePackageId, eventType, bytes);
     return event?.kind === 'received' ? event : undefined;
   }
 
@@ -75,7 +75,7 @@ export class EventListener {
     try {
       read: for (;;) {
         const page: SuiClientTypes.ListEventsResponse = await this.#graphql.listEvents({
-          filter: { eventType: escrowEventType(this.#packageId, 'RedeemRequestReceived') },
+          filter: { eventType: escrowEventType(this.#typePackageId, 'RedeemRequestReceived') },
           order: 'descending',
           before,
           limit: 50,

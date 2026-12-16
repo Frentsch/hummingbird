@@ -33,7 +33,9 @@ and from a SUI coin object otherwise.
 
 ## Configuration (`shim.toml`)
 - `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,
-  `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs.
+  `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,
+  `packageId` is the current version and `originalPackageId` the first one, whose ID stays in all type and event names.
+  Without `originalPackageId`, the two are the same.
 - `[as]`: the AS operator wallet (`walletAddress`) and the AS objects. Registration fills in `isdAsId`,
   `asRegistryId`, `asAuthCapId` and `sellerAuthTokenId` and writes them back to the config file.
 - `[client]`: the buyer wallet (`walletAddress`), redemption timeout.

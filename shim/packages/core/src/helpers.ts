@@ -52,8 +52,9 @@ export async function listAllOwnedObjects(
     }
 }
 
-export function getObjectType(packageId: string, module: string, type: string): string {
-    return packageId.concat("::", module, "::", type);
+/** `typePackageId` is the first version of the package (see config.ts). */
+export function getObjectType(typePackageId: string, module: string, type: string): string {
+    return typePackageId.concat("::", module, "::", type);
 }
 
 /**
