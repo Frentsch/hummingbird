@@ -20,7 +20,9 @@
 
 ## Auth-server
 - [ ] Run one central auth-server as the marketplace operator, so that ASes only need the shim.
-- [ ] Check AS certificates against the TRC of their ISD instead of certificates copied to `data/certs` by hand.
+- [ ] Only accept a signature that was made for this marketplace. The AS signs the challenge together with the host name
+      it connected to, but the auth-server takes that name from the request. If an AS registers at a malicious
+      marketplace, that one can pass on our challenge and register the AS here with its own Sui address.
 - [ ] Remove the compiled binary `auth-server/main` (16 MB) from the repository.
 - [ ] Retry a registration that fails because the node hasn't processed the previous transaction yet
       ("object … is unavailable for consumption").

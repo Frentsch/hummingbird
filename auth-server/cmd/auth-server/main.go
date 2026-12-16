@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -20,9 +23,23 @@ import (
 )
 
 func main() {
+	mode := flag.String("trust", string(trust.ModeTRC), "where the certificates of registering ASes come from:\n"+
+		"  trc     verify them with TRCs fetched from a SCION control service (trust.controlService)\n"+
+		"  static  trust the files in trustedCertsDir; only for tests\n")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [--trust trc|static] [auth-server.json]\n", os.Args[0])
+		flag.PrintDefaults()
+	}
+	flag.Parse()
 	configPath := "auth-server.json"
-	if len(os.Args) > 1 {
-		configPath = os.Args[1]
+	switch flag.NArg() {
+	case 0:
+	case 1:
+		configPath = flag.Arg(0)
+	default:
+		// Flags after the config path would otherwise be ignored.
+		flag.Usage()
+		os.Exit(2)
 	}
 
 	cfg, err := config.Load(configPath)
@@ -40,9 +57,9 @@ func main() {
 	}
 	log.Printf("signer address: %s", kp.SuiAddress)
 
-	verifier, err := trust.LoadStatic(cfg.TrustedCertsDir)
+	verifier, err := newVerifier(trust.Mode(*mode), cfg)
 	if err != nil {
-		log.Fatalf("load trusted certs: %v", err)
+		log.Fatalf("set up --trust %s: %v", *mode, err)
 	}
 
 	suiClient := sui.NewClient(cfg.Sui.RPCURL, kp, cfg.Sui.GasBudget)
@@ -60,5 +77,21 @@ func main() {
 	log.Printf("auth-server listening on %s", addr)
 	if err := http.ListenAndServe(addr, h2c.NewHandler(mux, &http2.Server{})); err != nil {
 		log.Fatalf("server error: %v", err)
+	}
+}
+
+func newVerifier(mode trust.Mode, cfg *config.Config) (trust.Verifier, error) {
+	switch mode {
+	case trust.ModeTRC:
+		if cfg.Trust.ControlService == "" {
+			return nil, errors.New("trust.controlService is missing in the config")
+		}
+		log.Printf("trust mode trc: control service %s, TRCs in %s", cfg.Trust.ControlService, cfg.Trust.TRCDir)
+		return trust.NewTRCVerifier(context.Background(), cfg.Trust.ControlService, cfg.Trust.TRCDir)
+	case trust.ModeStatic:
+		log.Printf("trust mode static: trusting the certificates in %s without a TRC, ONLY FOR TESTS", cfg.TrustedCertsDir)
+		return trust.LoadStatic(cfg.TrustedCertsDir)
+	default:
+		return nil, errors.New("unknown mode, use trc or static")
 	}
 }

@@ -16,5 +16,9 @@
   "challenge": {
     "ttlSecs": 300
   },
+  "trust": {
+    "controlService": "127.0.0.11:31000",
+    "trcDir": "data/trcs"
+  },
   "trustedCertsDir": "data/certs"
 }

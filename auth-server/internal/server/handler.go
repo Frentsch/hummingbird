@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -74,6 +75,11 @@ func (h *Handler) RegisterAS(
 
 	// --- 2. Verify that the AS signed the nonce ---
 	body, err := h.verifier.Verify(ctx, ia, sm, []byte(req.Msg.Authority), []byte(AccountServiceRegisterASProcedure))
+	if errors.Is(err, trust.ErrUnavailable) {
+		log.Printf("registration of %s: %v", ia, err)
+		return nil, connect.NewError(connect.CodeUnavailable,
+			fmt.Errorf("cannot check the signature of %s at the moment: %w", ia, err))
+	}
 	if err != nil {
 		log.Printf("registration of %s refused: %v", ia, err)
 		return nil, connect.NewError(connect.CodeUnauthenticated,

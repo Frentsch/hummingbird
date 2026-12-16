@@ -99,7 +99,24 @@ pnpm exec sui-shim daemon [--config shim.toml]
 ## 2. Start the auth server
 cd auth-server
 go build cmd/auth-server/main.go
-./main [auth-server.json]
+./main [--trust trc|static] [auth-server.json]
+
+An AS proves with its SCION certificate that it may register. `--trust` selects how the auth-server checks that
+certificate:
+
+- `trc` (default): the certificate must be valid under the current TRC of the AS's ISD. The auth-server gets both from a
+  SCION control service, which fetches the certificates of other ASes over the SCION network. Set
+  `trust.controlService` to its AS-internal address, listed under `control_service` in the `topology.json` of the AS
+  that the auth-server runs in. That service must know the TRCs of all ISDs whose ASes should be able to register.
+- `static`: accepts the AS certificates in `trustedCertsDir`, without asking anyone whether they are still valid.
+  Only for tests without a SCION network. `data/certs` contains one for 1-ff00:0:111.
+
+The mode is logged at startup and never changes on its own: if the control service can't be reached, registering fails.
+
+The control service is trusted for the first TRC of an ISD. The auth-server keeps it in `trust.trcDir` and only accepts
+updates that are signed as that TRC requires. To not rely on the control service for the first one, put the TRC file
+(`ISD1-B1-S1.trc`) there before starting. If an ISD starts over with a new base TRC, delete its files from this
+directory.
 
 ## 2b. (testing only) Start MockAS instead of a real AS
 Answers every RedeemAssetFromASRequest with a canned response, useful for
@@ -113,7 +130,7 @@ pnpm --filter @sui-shim/mock-as start
 
 ## 3. Register AS
 ./marketplace_client --register
-Currently requires the AS certificate to be stored in auth-server/data/certs for verification.
+With `--trust static`, the AS certificate must be in auth-server/data/certs.
 Follow the steps for registration as outlined in Justins tool (marketplace_account_client). Set marketplace_account_api to http://localhost:9091
 Note that the jwt tokens returned are not needed since the local shim holds all crpytographic materials needed to interact with the marketplace.
 

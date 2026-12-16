@@ -7,17 +7,28 @@ import (
 )
 
 type Config struct {
-	GRPC           GRPCConfig      `json:"grpc"`
-	Keystore       KeystoreConfig  `json:"keystore"`
-	Sui            SuiConfig       `json:"sui"`
-	Challenge      ChallengeConfig `json:"challenge"`
-	// Directory containing trusted AS X.509 certificates (PEM files).
-	// Each registered AS must have its ECDSA certificate present here.
+	GRPC      GRPCConfig      `json:"grpc"`
+	Keystore  KeystoreConfig  `json:"keystore"`
+	Sui       SuiConfig       `json:"sui"`
+	Challenge ChallengeConfig `json:"challenge"`
+	// Where TRCs come from. Only used with --trust trc.
+	Trust TrustConfig `json:"trust"`
+	// Directory with the certificates of the ASes that may register (PEM files).
+	// Only used with --trust static.
 	TrustedCertsDir string `json:"trustedCertsDir"`
 }
 
 type GRPCConfig struct {
 	Port int `json:"port"`
+}
+
+type TrustConfig struct {
+	// Control service that TRCs and AS certificates are fetched from (host:port),
+	// as listed under control_service in the topology.json of its AS.
+	ControlService string `json:"controlService"`
+	// Directory where the fetched TRCs are kept. TRCs that are put here by hand are
+	// trusted too (default: data/trcs).
+	TRCDir string `json:"trcDir"`
 }
 
 type KeystoreConfig struct {
@@ -65,6 +76,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Sui.GasBudget == 0 {
 		cfg.Sui.GasBudget = 50_000_000
+	}
+	if cfg.Trust.TRCDir == "" {
+		cfg.Trust.TRCDir = "data/trcs"
 	}
 	if cfg.Challenge.TTLS == 0 {
 		cfg.Challenge.TTLS = 300
