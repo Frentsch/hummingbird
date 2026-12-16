@@ -316,6 +316,9 @@ module hummingbird::hummingbird_asset {
     }
 
     // --- Redeem flow ---
+    //
+    // Redeeming doesn't check the bandwidth and duration limits stored in the asset. The AS decides
+    // what it accepts, and its limits can have changed since it issued the asset.
 
     /// Buyer puts an ingress + egress pair in escrow and asks the AS for a reservation.
     public fun redeem(
@@ -349,10 +352,6 @@ module hummingbird::hummingbird_asset {
             option::is_some(&ingress_egress_asset.if_ingress_id)
             && option::is_some(&ingress_egress_asset.if_egress_id),
             EAssetMismatch);
-        assert!(ingress_egress_asset.bandwidth_max >= ingress_egress_asset.bandwidth && ingress_egress_asset.bandwidth>=ingress_egress_asset.bandwidth_min, EInvalidBandwidth);
-        let duration = ingress_egress_asset.exp_time - ingress_egress_asset.start_time;
-        assert!(ingress_egress_asset.time_max_duration >= duration && duration >=ingress_egress_asset.time_min_duration, EInvalidTimeInterval);
-
         let egress_id = *option::borrow(&ingress_egress_asset.if_egress_id);
         open_request(ingress_egress_asset, option::none(), egress_id, public_key, clock, ctx);
     }
@@ -619,6 +618,25 @@ module hummingbird::hummingbird_asset {
         assert!(r.res_id == 1 && r.bw_rounded == 100 && r.bw_dataplane_encoding == 5);
         assert!(r.public_key == b"key" && r.encrypted_reservation == b"sealed");
         destroy_reservation(r);
+        clock.destroy_for_testing();
+        sc.end();
+    }
+
+    #[test]
+    fun redeem_ignores_the_limits_of_the_asset() {
+        let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = sui::test_scenario::begin(BUYER);
+        // Below the minimum bandwidth of 10 and the minimum duration of 120.
+        let mut pair = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
+        pair.if_egress_id = option::some(7);
+        redeem_pair(pair, b"key", &clock, sc.ctx());
+        let ingress = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
+        let mut egress = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
+        egress.if_ingress_id = option::none();
+        egress.if_egress_id = option::some(7);
+        redeem(ingress, egress, b"key", &clock, sc.ctx());
+        sc.next_tx(AS);
+        2u64.do!(|_| reject_redemption(sc.take_shared<RedeemRequest>(), b"too small".to_string(), sc.ctx()));
         clock.destroy_for_testing();
         sc.end();
     }
