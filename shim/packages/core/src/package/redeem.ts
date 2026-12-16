@@ -3,6 +3,7 @@ import { moveTarget } from './manifest.js';
 
 export interface RedeemParams {
   packageId: string;
+  globalRegistryId: string;
   ingressAssetId: string;
   egressAssetId: string;
   publicKey: Uint8Array;
@@ -10,6 +11,7 @@ export interface RedeemParams {
 
 export interface RedeemPairParams {
   packageId: string;
+  globalRegistryId: string;
   interfacePairId: string;
   publicKey: Uint8Array;
 }
@@ -19,6 +21,7 @@ export function buildRedeem(params: RedeemParams): Transaction {
   tx.moveCall({
     target: moveTarget(params.packageId, 'redeem'),
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.ingressAssetId),
       tx.object(params.egressAssetId),
       tx.pure.vector('u8', Array.from(params.publicKey)),
@@ -33,6 +36,7 @@ export function buildRedeemPair(params: RedeemPairParams): Transaction {
   tx.moveCall({
     target: moveTarget(params.packageId, 'redeemPair'),
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.interfacePairId),
       tx.pure.vector('u8', Array.from(params.publicKey)),
       tx.object.clock(),

@@ -145,6 +145,7 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
           await executeTransaction(state.client, state.asSigner,
             buildCreateInterface({
               packageId: state.config.sui.packageId,
+              globalRegistryId: state.config.sui.globalRegistryId,
               asRegistryId: state.config.as.asRegistryId,
               asAuthCapId: state.config.as.asAuthCapId!,
               interfaceId: ifId,
@@ -159,6 +160,7 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
 
       return executeTransaction(state.client, state.asSigner, buildCreateListing(tx, {
         packageId: state.config.sui.packageId,
+        globalRegistryId: state.config.sui.globalRegistryId,
         interfaceObjectId,
         ingressId: asset.ifIdIngress,
         egressId: asset.ifIdEgress,
@@ -250,6 +252,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         if(operation.case === "remove"){
           await executeTransaction(state.client, state.asSigner, buildDelistAndDestroy({
             packageId: state.config.sui.packageId,
+            globalRegistryId: state.config.sui.globalRegistryId,
             interfaceObjectId: interfaceId,
             listingId: id,
             sellerAuthTokenId: state.config.as.sellerAuthTokenId!,
@@ -262,6 +265,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           // but move it to a different object bag so this is the simpler option
           const tx = buildDelistAndDestroy({
             packageId: state.config.sui.packageId,
+            globalRegistryId: state.config.sui.globalRegistryId,
             interfaceObjectId: interfaceId,
             listingId: id,
             sellerAuthTokenId: state.config.as.sellerAuthTokenId!,
@@ -405,6 +409,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         }
         addBuyAndTake(tx, {
           packageId: state.config.sui.packageId,
+          globalRegistryId: state.config.sui.globalRegistryId,
           interfaceObjectId: meta.interfaceObjectId,
           listingId: bytesToSuiHex(asset.assetId),
           startTime: BigInt(asset.startsAtExactly!.seconds),
@@ -474,7 +479,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         reservation.stopsAt     = pairAsset.expTime;
         reservation.ingressId = pairAsset.ifIngressId;
         reservation.egressId = pairAsset.ifEgressId;
-        tx  = buildRedeemPair({packageId: state.config.sui.packageId, interfacePairId: interfacePairAssetId, publicKey});
+        tx  = buildRedeemPair({packageId: state.config.sui.packageId, globalRegistryId: state.config.sui.globalRegistryId, interfacePairId: interfacePairAssetId, publicKey});
 
       }else{
         const ingressAssetId = req.interfaces.value?.ingressAssetId;
@@ -503,7 +508,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             throw new ConnectError("Asset Mismatch. Ingress and egress asset must have the same AS, interval and bandwidth", Code.FailedPrecondition);
           }
           
-          tx = buildRedeem({ packageId: state.config.sui.packageId, ingressAssetId: ingressId, egressAssetId: egressId, publicKey });
+          tx = buildRedeem({ packageId: state.config.sui.packageId, globalRegistryId: state.config.sui.globalRegistryId, ingressAssetId: ingressId, egressAssetId: egressId, publicKey });
           reservation.ingressId = ingressIfId;
           reservation.egressId = egressIfId;
       }
@@ -579,7 +584,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         for (const split of req.splitOption.value.splits) {
           const newAsset = tx.moveCall({
             target: `${state.config.sui.packageId}::hummingbird_asset::split_time`,
-            arguments: [tx.object(assetId), tx.pure.u64(BigInt(split.seconds))],
+            arguments: [tx.object(state.config.sui.globalRegistryId), tx.object(assetId), tx.pure.u64(BigInt(split.seconds))],
           });
           tx.transferObjects([newAsset], tx.pure.address(state.clientSigner.toSuiAddress()));
         }
@@ -603,7 +608,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           createdBwSplits.push(split);
           const newAsset = tx.moveCall({
             target: `${state.config.sui.packageId}::hummingbird_asset::split_bandwidth`,
-            arguments: [tx.object(assetId), tx.pure.u32(split)],
+            arguments: [tx.object(state.config.sui.globalRegistryId), tx.object(assetId), tx.pure.u32(split)],
           });
           tx.transferObjects([newAsset], tx.pure.address(state.clientSigner.toSuiAddress()));
           remaining -= split;
@@ -635,7 +640,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
       for(const assetId of req.assetIds.slice(1)){
         tx.moveCall({
           target: `${state.config.sui.packageId}::hummingbird_asset::fuse_assets`,
-          arguments: [tx.object(mergeAssetId), tx.object(bytesToSuiHex(assetId))],
+          arguments: [tx.object(state.config.sui.globalRegistryId), tx.object(mergeAssetId), tx.object(bytesToSuiHex(assetId))],
         });
       }
       await executeTransaction(state.client, state.clientSigner, tx);

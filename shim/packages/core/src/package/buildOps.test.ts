@@ -4,16 +4,41 @@ import { buildRegisterSeller } from './registerSeller.js';
 import { buildCreateInterface } from './createInterface.js';
 import { buildCreateListing } from './createListing.js';
 import { buildBuyAndTake } from './buyAndTake.js';
-import { buildRedeem } from './redeem.js';
+import { buildRedeem, buildRedeemPair } from './redeem.js';
 import { buildAcceptRedemption, buildReclaimAssets, buildRejectRedemption } from './escrow.js';
 import { buildAcceptAndDeliver, buildDeliverReservation } from './deliverReservation.js';
-import { buildDelistAndTake } from './delistAndTake.js';
+import { buildDelistAndDestroy, buildDelistAndTake } from './delistAndTake.js';
 
 const FAKE_OBJ = '0x' + '1'.repeat(64);
 const FAKE_PKG = '0x' + 'a'.repeat(64);
+const REGISTRY = '0x' + '9'.repeat(64);
 const COIN_TYPE = '0x2::sui::SUI';
 
+/** The Move functions a transaction calls, and whether their first argument is the GlobalRegistry. */
+function calls(tx: Transaction): [string, boolean][] {
+  const { commands, inputs } = tx.getData();
+  return commands.flatMap(({ MoveCall: call }) => {
+    if (!call || call.package !== FAKE_PKG) return [];
+    const first = call.arguments[0];
+    const input = first?.$kind === 'Input' ? inputs[first.Input] : undefined;
+    return [[call.function, input?.UnresolvedObject?.objectId === REGISTRY]];
+  });
+}
+
 describe('transaction builders', () => {
+  it('pass the GlobalRegistry to the functions that check the contract version', () => {
+    const p = { packageId: FAKE_PKG, globalRegistryId: REGISTRY };
+    const listing = { ...p, interfaceObjectId: FAKE_OBJ, listingId: FAKE_OBJ, coinType: COIN_TYPE };
+    const delist = { ...listing, sellerAuthTokenId: FAKE_OBJ };
+    const publicKey = new Uint8Array([1]);
+    expect(calls(buildCreateInterface({ ...p, asRegistryId: FAKE_OBJ, asAuthCapId: FAKE_OBJ, interfaceId: 1 }))).toEqual([['create_interface', true]]);
+    expect(calls(buildBuyAndTake({ ...listing, startTime: 1n, expTime: 2n, bandwidth: 1, maxPrice: 1n, buyer: FAKE_OBJ }))).toEqual([['buy', true]]);
+    expect(calls(buildRedeem({ ...p, ingressAssetId: FAKE_OBJ, egressAssetId: FAKE_OBJ, publicKey }))).toEqual([['redeem', true]]);
+    expect(calls(buildRedeemPair({ ...p, interfacePairId: FAKE_OBJ, publicKey }))).toEqual([['redeem_pair', true]]);
+    expect(calls(buildDelistAndTake({ ...delist, owner: FAKE_OBJ }))).toEqual([['delist', true]]);
+    expect(calls(buildDelistAndDestroy(delist))).toEqual([['delist', true], ['destroy', false]]);
+  });
+
   it('buildRegisterSeller returns a Transaction', () => {
     const tx = buildRegisterSeller({ packageId: FAKE_PKG, paymentAddress: '0x' + 'a'.repeat(64) });
     expect(tx).toBeInstanceOf(Transaction);
@@ -22,6 +47,7 @@ describe('transaction builders', () => {
   it('buildCreateInterface returns a Transaction with coin type arg', () => {
     const tx = buildCreateInterface({
       packageId: FAKE_PKG,
+      globalRegistryId: REGISTRY,
       asRegistryId: FAKE_OBJ,
       asAuthCapId: FAKE_OBJ,
       interfaceId: 1,
@@ -32,6 +58,7 @@ describe('transaction builders', () => {
   it('buildCreateListing returns a Transaction', () => {
     const tx = buildCreateListing(undefined, {
       packageId: FAKE_PKG,
+      globalRegistryId: REGISTRY,
       interfaceObjectId: FAKE_OBJ,
       asAuthCapId: FAKE_OBJ,
       sellerAuthTokenId: FAKE_OBJ,
@@ -57,6 +84,7 @@ describe('transaction builders', () => {
   it('buildBuyAndTake returns a Transaction', () => {
     const tx = buildBuyAndTake({
       packageId: FAKE_PKG,
+      globalRegistryId: REGISTRY,
       interfaceObjectId: FAKE_OBJ,
       listingId: FAKE_OBJ,
       startTime: 1000n,
@@ -73,6 +101,7 @@ describe('transaction builders', () => {
   it('buildRedeem returns a Transaction', () => {
     const tx = buildRedeem({
       packageId: FAKE_PKG,
+      globalRegistryId: REGISTRY,
       ingressAssetId: FAKE_OBJ,
       egressAssetId: FAKE_OBJ,
       publicKey: new Uint8Array([1, 2, 3]),
@@ -106,6 +135,7 @@ describe('transaction builders', () => {
   it('buildDelistAndTake returns a Transaction', () => {
     const tx = buildDelistAndTake({
       packageId: FAKE_PKG,
+      globalRegistryId: REGISTRY,
       owner: FAKE_OBJ,
       interfaceObjectId: FAKE_OBJ,
       listingId: FAKE_OBJ,

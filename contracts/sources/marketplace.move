@@ -3,7 +3,7 @@ module hummingbird::marketplace {
     use sui::object_bag::{Self};
     use sui::clock::{Clock};
     use hummingbird::hummingbird_asset::{Self, HummingbirdAsset};
-    use hummingbird::registry::{Self, AsAuthCap, Interface};
+    use hummingbird::registry::{Self, AsAuthCap, GlobalRegistry, Interface};
 
     const EUnauthorized: u64 = 0;
     const EInvalidInterval: u64 = 1;
@@ -49,12 +49,14 @@ module hummingbird::marketplace {
     /// interface's ObjectBag. Open to anyone; validates that the asset belongs
     /// to this interface (matching isd_as_id and interface_id).
     public fun create_listing<COIN>(
+        global: &GlobalRegistry,
         interface: &mut Interface,
         asset: HummingbirdAsset,
         price: u64,
         seller_token: &SellerAuthToken,
         ctx: &mut TxContext,
     ): ID {
+        registry::assert_version(global);
         let mut ingress_id = hummingbird_asset::get_ingress_id(&asset);
         let mut egress_id = hummingbird_asset::get_egress_id(&asset);
         assert!(
@@ -81,6 +83,7 @@ module hummingbird::marketplace {
     // --- Buy ---
 
     public fun buy<COIN>(
+        global: &GlobalRegistry,
         interface: &mut Interface,
         listing_id: ID,
         start_time: u64,
@@ -89,6 +92,7 @@ module hummingbird::marketplace {
         payment: &mut Coin<COIN>,
         ctx: &mut TxContext,
     ): HummingbirdAsset {
+        registry::assert_version(global);
         let mut listing = object_bag::remove<ID, AssetListing<COIN>>(registry::interface_listings(interface), listing_id);
 
         listing = extract_by_time(interface, listing, start_time, exp_time, ctx);
@@ -105,10 +109,12 @@ module hummingbird::marketplace {
     // --- Delist ---
 
     public fun delist<COIN>(
+        global: &GlobalRegistry,
         interface: &mut Interface,
         listing_id: ID,
         seller_token: &SellerAuthToken,
     ): HummingbirdAsset {
+        registry::assert_version(global);
         let AssetListing<COIN> {
             id, interface: _, asset, price: _, seller,
         } = object_bag::remove<ID, AssetListing<COIN>>(registry::interface_listings(interface), listing_id);
@@ -120,11 +126,13 @@ module hummingbird::marketplace {
     // --- Admin cleanup ---
 
     entry fun remove_expired_listing<COIN>(
+        global: &GlobalRegistry,
         interface: &mut Interface,
         listing_id: ID,
         cap: &AsAuthCap,
         clock: &Clock,
     ) {
+        registry::assert_version(global);
         assert!(registry::cap_isd_as_id(cap) == registry::interface_isd_as_id(interface), EUnauthorized);
         assert!(cap.cap_exp() >= clock.timestamp_ms() / 1000, EAuthExpired);
         let AssetListing<COIN> {
@@ -150,7 +158,7 @@ module hummingbird::marketplace {
                 && (split_time - old_start) % hummingbird_asset::get_time_granularity(&listing.asset) == 0,
             EInvalidInterval
         );
-        let left_asset = hummingbird_asset::split_time(&mut listing.asset, split_time, ctx);
+        let left_asset = hummingbird_asset::split_time_unchecked(&mut listing.asset, split_time, ctx);
         AssetListing<COIN> {
             id: object::new(ctx),
             interface: listing.interface,
@@ -175,7 +183,7 @@ module hummingbird::marketplace {
                 && old_bw - split_bw >= min_bw,
             EInvalidBandwidth
         );
-        let lower_asset = hummingbird_asset::split_bandwidth(&mut listing.asset, split_bw, ctx);
+        let lower_asset = hummingbird_asset::split_bandwidth_unchecked(&mut listing.asset, split_bw, ctx);
         AssetListing<COIN> {
             id: object::new(ctx),
             interface: listing.interface,
@@ -243,19 +251,24 @@ module hummingbird::marketplace {
     /// Lists 100 kbps on interface 1 from 0 to 600 at price 1 and calls `f` with the market.
     #[test_only]
     macro fun with_listing(
-        $f: |&mut Interface, &SellerAuthToken, ID, &mut TxContext|,
+        $newer: bool,
+        $f: |&GlobalRegistry, &mut Interface, &SellerAuthToken, ID, &mut TxContext|,
     ) {
         let ctx = &mut tx_context::dummy();
         let clock = sui::clock::create_for_testing(ctx);
+        let current = registry::global_for_testing(false, ctx);
         let cap = registry::cap_for_testing(1, 1, ctx);
         let token = SellerAuthToken { id: object::new(ctx), payment_address: SELLER };
         let mut interface = registry::interface_for_testing(1, 1, ctx);
         let asset = hummingbird_asset::issue(
-            &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 10, 100, SELLER, &clock, ctx,
+            &current, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 10, 100, SELLER, &clock, ctx,
         );
-        let listing = create_listing<sui::sui::SUI>(&mut interface, asset, 1, &token, ctx);
-        $f(&mut interface, &token, listing, ctx);
+        let listing = create_listing<sui::sui::SUI>(&current, &mut interface, asset, 1, &token, ctx);
+        let global = registry::global_for_testing($newer, ctx);
+        $f(&global, &mut interface, &token, listing, ctx);
         clock.destroy_for_testing();
+        std::unit_test::destroy(current);
+        std::unit_test::destroy(global);
         std::unit_test::destroy(cap);
         std::unit_test::destroy(token);
         std::unit_test::destroy(interface);
@@ -263,9 +276,9 @@ module hummingbird::marketplace {
 
     #[test]
     fun buy_takes_a_slice_and_lists_the_rest() {
-        with_listing!(|interface, token, listing, ctx| {
+        with_listing!(false, |global, interface, token, listing, ctx| {
             let mut payment = coin::mint_for_testing<sui::sui::SUI>(10_000, ctx);
-            let asset = buy(interface, listing, 60, 180, 40, &mut payment, ctx);
+            let asset = buy(global, interface, listing, 60, 180, 40, &mut payment, ctx);
             assert!(hummingbird_asset::get_start_time(&asset) == 60 && hummingbird_asset::get_exp_time(&asset) == 180);
             assert!(hummingbird_asset::get_bandwidth(&asset) == 40);
             assert!(payment.burn_for_testing() == 10_000 - 120 * 40);
@@ -278,9 +291,47 @@ module hummingbird::marketplace {
 
     #[test]
     fun delist_returns_the_asset() {
-        with_listing!(|interface, token, listing, _ctx| {
-            hummingbird_asset::destroy(delist<sui::sui::SUI>(interface, listing, token));
+        with_listing!(false, |global, interface, token, listing, _ctx| {
+            hummingbird_asset::destroy(delist<sui::sui::SUI>(global, interface, listing, token));
             assert!(registry::interface_listings(interface).is_empty());
+        });
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_create_listings() {
+        with_listing!(false, |global, interface, token, listing, ctx| {
+            let asset = delist<sui::sui::SUI>(global, interface, listing, token);
+            let newer = registry::global_for_testing(true, ctx);
+            create_listing<sui::sui::SUI>(&newer, interface, asset, 1, token, ctx);
+            std::unit_test::destroy(newer);
+        });
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_buy() {
+        with_listing!(true, |global, interface, _token, listing, ctx| {
+            let mut payment = coin::mint_for_testing<sui::sui::SUI>(60_000, ctx);
+            hummingbird_asset::destroy(buy(global, interface, listing, 0, 600, 100, &mut payment, ctx));
+            payment.burn_for_testing();
+        });
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_delist() {
+        with_listing!(true, |global, interface, token, listing, _ctx| {
+            hummingbird_asset::destroy(delist<sui::sui::SUI>(global, interface, listing, token));
+        });
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_remove_expired_listings() {
+        with_listing!(true, |global, interface, _token, listing, ctx| {
+            let mut clock = sui::clock::create_for_testing(ctx);
+            clock.set_for_testing(600_000);
+            let cap = registry::cap_for_testing(1, 600, ctx);
+            remove_expired_listing<sui::sui::SUI>(global, interface, listing, &cap, &clock);
+            std::unit_test::destroy(cap);
+            clock.destroy_for_testing();
         });
     }
 }

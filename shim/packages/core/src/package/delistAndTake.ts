@@ -4,6 +4,7 @@ import { moveTarget } from './manifest.js';
 
 export interface DelistAndTakeParams {
   packageId: string;
+  globalRegistryId: string;
   interfaceObjectId: string;
   listingId: string;
   sellerAuthTokenId: string;
@@ -28,6 +29,7 @@ function addDelist(tx: Transaction, params: DelistAndTakeParams): TransactionRes
     target: moveTarget(params.packageId, 'delist'),
     typeArguments: [params.coinType],
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.interfaceObjectId),
       tx.pure.id(params.listingId),
       tx.object(params.sellerAuthTokenId),

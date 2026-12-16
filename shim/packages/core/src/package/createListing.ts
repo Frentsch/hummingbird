@@ -2,6 +2,7 @@ import { Transaction } from '@mysten/sui/transactions';
 
 export interface CreateListingParams {
   packageId: string;
+  globalRegistryId: string;
   interfaceObjectId: string;
   asAuthCapId: string;
   sellerAuthTokenId: string;
@@ -28,6 +29,7 @@ export function buildCreateListing(tx: Transaction | undefined, params: CreateLi
   const asset = tx.moveCall({
     target: `${params.packageId}::hummingbird_asset::issue`,
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.asAuthCapId),
       tx.pure.u64(params.isdAsId),
       tx.pure.option('u32', params.ingressId),
@@ -50,6 +52,7 @@ export function buildCreateListing(tx: Transaction | undefined, params: CreateLi
     target: `${params.packageId}::marketplace::create_listing`,
     typeArguments: [params.coinType],
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.interfaceObjectId),
       asset,
       tx.pure.u64(params.price),

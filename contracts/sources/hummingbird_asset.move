@@ -1,7 +1,7 @@
 module hummingbird::hummingbird_asset {
     use sui::event;
     use std::{u32,u64};
-    use hummingbird::registry::{AsAuthCap, cap_isd_as_id};
+    use hummingbird::registry::{Self, AsAuthCap, GlobalRegistry, cap_isd_as_id};
     use sui::clock::{Clock};
     use std::string::String;
 
@@ -137,6 +137,7 @@ module hummingbird::hummingbird_asset {
     // --- Issue / destroy ---
 
     public fun issue(
+        global: &GlobalRegistry,
         cap: &AsAuthCap,
         isd_as_id: u64,
         if_ingress_id: Option<u32>,
@@ -154,6 +155,7 @@ module hummingbird::hummingbird_asset {
         clock: &Clock,
         ctx: &mut TxContext,
     ): HummingbirdAsset {
+        registry::assert_version(global);
         assert!(cap_isd_as_id(cap) == isd_as_id && cap.cap_exp() >= clock.timestamp_ms() / 1000, EUnauthorized);
         let duration = exp_time - start_time;
         assert!(exp_time > start_time &&  time_max_duration >= time_min_duration && duration >= time_min_duration, EInvalidTimeInterval);
@@ -201,6 +203,16 @@ module hummingbird::hummingbird_asset {
 
     /// Returned split contains [start_time, split_time); original maintains rest [split_time, exp_time).
     public fun split_time(
+        global: &GlobalRegistry,
+        a: &mut HummingbirdAsset,
+        split_time: u64,
+        ctx: &mut TxContext,
+    ): HummingbirdAsset {
+        registry::assert_version(global);
+        split_time_unchecked(a, split_time, ctx)
+    }
+
+    public(package) fun split_time_unchecked(
         a: &mut HummingbirdAsset,
         split_time: u64,
         ctx: &mut TxContext,
@@ -232,6 +244,16 @@ module hummingbird::hummingbird_asset {
 
     /// Returned asset covers [0, split_bw]; original asset keeps remainder (split_bw, B].
     public fun split_bandwidth(
+        global: &GlobalRegistry,
+        a: &mut HummingbirdAsset,
+        split_bw: u32,
+        ctx: &mut TxContext,
+    ): HummingbirdAsset {
+        registry::assert_version(global);
+        split_bandwidth_unchecked(a, split_bw, ctx)
+    }
+
+    public(package) fun split_bandwidth_unchecked(
         a: &mut HummingbirdAsset,
         split_bw: u32,
         ctx: &mut TxContext,
@@ -300,7 +322,8 @@ module hummingbird::hummingbird_asset {
         combine_redemption_bounds(first, sgran, smindur, smaxdur, smin, smax, sro);
     }
 
-    public fun fuse_assets(first: &mut HummingbirdAsset, second: HummingbirdAsset) {
+    public fun fuse_assets(global: &GlobalRegistry, first: &mut HummingbirdAsset, second: HummingbirdAsset) {
+        registry::assert_version(global);
         assert!(is_same_interface(first, &second), EWrongInterfaceFuse);
         assert!(are_consecutive(first, &second) || are_overlapping(first, &second), EAssetError);
 
@@ -315,15 +338,20 @@ module hummingbird::hummingbird_asset {
     //
     // Redeeming doesn't check the bandwidth and duration limits stored in the asset. The AS decides
     // what it accepts, and its limits can have changed since it issued the asset.
+    //
+    // Opening a request checks the package version. Everything that ends one works in any version,
+    // so that an upgrade never leaves assets stuck in escrow.
 
     /// Buyer puts an ingress + egress pair in escrow and asks the AS for a reservation.
     public fun redeem(
+        global: &GlobalRegistry,
         ingress_asset: HummingbirdAsset,
         egress_asset: HummingbirdAsset,
         public_key: vector<u8>,
         clock: &Clock,
         ctx: &mut TxContext,
     ) {
+        registry::assert_version(global);
         assert!(
             ingress_asset.isd_as_id == egress_asset.isd_as_id
                 && ingress_asset.issuer == egress_asset.issuer
@@ -339,11 +367,13 @@ module hummingbird::hummingbird_asset {
     }
 
     public fun redeem_pair(
+        global: &GlobalRegistry,
         ingress_egress_asset: HummingbirdAsset,
         public_key: vector<u8>,
         clock: &Clock,
         ctx: &mut TxContext,
     ){
+        registry::assert_version(global);
         assert!(
             option::is_some(&ingress_egress_asset.if_ingress_id)
             && option::is_some(&ingress_egress_asset.if_egress_id),
@@ -537,33 +567,39 @@ module hummingbird::hummingbird_asset {
     #[test]
     fun fuse_time_combines_bounds() {
         let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(false, ctx);
         let mut a = new_for_testing(100, 0, 600, 4, 120, 3600, false, ctx);
         let b = new_for_testing(100, 600, 1200, 6, 60, 1800, true, ctx);
-        fuse_assets(&mut a, b);
+        fuse_assets(&global, &mut a, b);
         assert!(a.start_time == 0 && a.exp_time == 1200 && a.bandwidth == 100);
         assert!(a.time_granularity == 12 && a.time_min_duration == 120 && a.time_max_duration == 1800);
         assert!(a.router_only);
         destroy(a);
+        std::unit_test::destroy(global);
     }
 
     #[test]
     fun fuse_bandwidth_combines_bounds() {
         let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(false, ctx);
         let mut a = new_for_testing(100, 0, 600, 10, 120, 3600, false, ctx);
         let b = new_for_testing(50, 0, 600, 15, 300, 7200, false, ctx);
-        fuse_assets(&mut a, b);
+        fuse_assets(&global, &mut a, b);
         assert!(a.bandwidth == 150 && a.time_granularity == 30);
         assert!(a.time_min_duration == 300 && a.time_max_duration == 3600 && !a.router_only);
         destroy(a);
+        std::unit_test::destroy(global);
     }
 
     #[test, expected_failure(abort_code = EInvalidBandwidth)]
     fun fuse_time_rejects_different_bandwidth() {
         let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(false, ctx);
         let mut a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
         let b = new_for_testing(50, 600, 1200, 60, 120, 3600, false, ctx);
-        fuse_assets(&mut a, b);
+        fuse_assets(&global, &mut a, b);
         destroy(a);
+        std::unit_test::destroy(global);
     }
 
     #[test_only] const AS: address = @0xA;
@@ -577,7 +613,9 @@ module hummingbird::hummingbird_asset {
         let mut egress = new_for_testing(100, 0, 600, 60, 120, 3600, false, sc.ctx());
         egress.if_ingress_id = option::none();
         egress.if_egress_id = option::some(2);
-        redeem(ingress, egress, b"key", clock, sc.ctx());
+        let global = registry::global_for_testing(false, sc.ctx());
+        redeem(&global, ingress, egress, b"key", clock, sc.ctx());
+        std::unit_test::destroy(global);
         sc
     }
 
@@ -622,18 +660,20 @@ module hummingbird::hummingbird_asset {
     fun redeem_ignores_the_limits_of_the_asset() {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = sui::test_scenario::begin(BUYER);
+        let global = registry::global_for_testing(false, sc.ctx());
         // Below the minimum bandwidth of 10 and the minimum duration of 120.
         let mut pair = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
         pair.if_egress_id = option::some(7);
-        redeem_pair(pair, b"key", &clock, sc.ctx());
+        redeem_pair(&global, pair, b"key", &clock, sc.ctx());
         let ingress = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
         let mut egress = new_for_testing(5, 0, 60, 60, 120, 3600, false, sc.ctx());
         egress.if_ingress_id = option::none();
         egress.if_egress_id = option::some(7);
-        redeem(ingress, egress, b"key", &clock, sc.ctx());
+        redeem(&global, ingress, egress, b"key", &clock, sc.ctx());
         sc.next_tx(AS);
         2u64.do!(|_| reject_redemption(sc.take_shared<RedeemRequest>(), b"too small".to_string(), sc.ctx()));
         clock.destroy_for_testing();
+        std::unit_test::destroy(global);
         sc.end();
     }
 
@@ -641,9 +681,10 @@ module hummingbird::hummingbird_asset {
     fun deliver_pair_asset() {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = sui::test_scenario::begin(BUYER);
+        let global = registry::global_for_testing(false, sc.ctx());
         let mut asset = new_for_testing(100, 0, 600, 60, 120, 3600, false, sc.ctx());
         asset.if_egress_id = option::some(7);
-        redeem_pair(asset, b"key", &clock, sc.ctx());
+        redeem_pair(&global, asset, b"key", &clock, sc.ctx());
         sc.next_tx(AS);
         let mut req = sc.take_shared<RedeemRequest>();
         accept_redemption(&mut req, &clock, sc.ctx());
@@ -653,6 +694,7 @@ module hummingbird::hummingbird_asset {
         assert!(r.ingress_id == 1 && r.egress_id == 7);
         destroy_reservation(r);
         clock.destroy_for_testing();
+        std::unit_test::destroy(global);
         sc.end();
     }
 
@@ -784,6 +826,65 @@ module hummingbird::hummingbird_asset {
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(BUYER);
         reject_redemption(sc.take_shared<RedeemRequest>(), b"no".to_string(), sc.ctx());
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_split_time() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let mut a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        destroy(split_time(&global, &mut a, 300, ctx));
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_split_bandwidth() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let mut a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        destroy(split_bandwidth(&global, &mut a, 50, ctx));
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_fuse_assets() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let mut a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        let b = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        fuse_assets(&global, &mut a, b);
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_redeem() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        let b = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        let clock = sui::clock::create_for_testing(ctx);
+        redeem(&global, a, b, b"key", &clock, ctx);
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_redeem_pairs() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let a = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        let clock = sui::clock::create_for_testing(ctx);
+        redeem_pair(&global, a, b"key", &clock, ctx);
+        abort
+    }
+
+    #[test, expected_failure(abort_code = hummingbird::registry::EWrongVersion)]
+    fun old_version_cannot_issue() {
+        let ctx = &mut tx_context::dummy();
+        let global = registry::global_for_testing(true, ctx);
+        let clock = sui::clock::create_for_testing(ctx);
+        let cap = registry::cap_for_testing(1, 1, ctx);
+        destroy(issue(&global, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 1, 100, AS, &clock, ctx));
         abort
     }
 }

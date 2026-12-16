@@ -101,6 +101,7 @@ export function makeCallCommand(): Command {
           ctx,
           buildCreateInterface({
             packageId: ctx.config.sui.packageId,
+            globalRegistryId: ctx.config.sui.globalRegistryId,
             asRegistryId,
             asAuthCapId,
             interfaceId: opts.interfaceId,
@@ -180,6 +181,7 @@ export function makeCallCommand(): Command {
           ctx,
           buildCreateListing(undefined, {
             packageId: ctx.config.sui.packageId,
+            globalRegistryId: ctx.config.sui.globalRegistryId,
             interfaceObjectId,
             ingressId: opts.ingressId,
             egressId: opts.egressId,
@@ -237,6 +239,7 @@ export function makeCallCommand(): Command {
           ctx,
           buildBuyAndTake({
             packageId: ctx.config.sui.packageId,
+            globalRegistryId: ctx.config.sui.globalRegistryId,
             interfaceObjectId: interfaceObjectId,
             listingId: opts.listingId,
             startTime: BigInt(opts.startTime),
@@ -282,6 +285,7 @@ export function makeCallCommand(): Command {
           typePackageId: typePackageId(ctx.config),
           tx: buildRedeem({
             packageId: ctx.config.sui.packageId,
+            globalRegistryId: ctx.config.sui.globalRegistryId,
             ingressAssetId: opts.ingressAssetId,
             egressAssetId: opts.egressAssetId,
             publicKey: authKeypair.publicKey,
@@ -404,6 +408,7 @@ export function makeCallCommand(): Command {
           ctx,
           buildDelistAndTake({
             packageId: ctx.config.sui.packageId,
+            globalRegistryId: ctx.config.sui.globalRegistryId,
             interfaceObjectId: opts.interfaceObjectId,
             listingId: opts.listingId,
             sellerAuthTokenId,

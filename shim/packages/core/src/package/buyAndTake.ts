@@ -4,6 +4,7 @@ import { DEFAULT_COIN_TYPE, moveTarget } from './manifest.js';
 
 export interface BuyAndTakeParams {
   packageId: string;
+  globalRegistryId: string;
   interfaceObjectId: string;
   listingId: string;
   startTime: bigint;
@@ -57,6 +58,7 @@ export function addBuyAndTake(
     target: moveTarget(params.packageId, 'buy'),
     typeArguments: [params.coinType ?? DEFAULT_COIN_TYPE],
     arguments: [
+      tx.object(params.globalRegistryId),
       tx.object(params.interfaceObjectId),
       tx.pure.id(params.listingId),
       tx.pure.u64(params.startTime),

@@ -41,6 +41,8 @@ const ABORTS: Record<string, Record<string, Abort>> = {
     '0': ['FailedPrecondition', 'The AS is already registered'],
     '1': ['FailedPrecondition', 'The interface already exists'],
     '2': ['PermissionDenied', NOT_AUTHORIZED],
+    '3': ['FailedPrecondition', 'The marketplace uses another version of its contracts. Update the shim, or set sui.packageId in the config to the current version'],
+    '4': ['FailedPrecondition', 'The marketplace already uses this version of its contracts, or a newer one'],
   },
 };
 
