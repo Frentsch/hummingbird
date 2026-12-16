@@ -31,6 +31,53 @@ ML-DSA-65 keys by default), transfer the MarketAdminCap to an Ed25519 address. I
 SUI address balance, where faucet payouts and `sui client send-funds` land, when that covers `sui.gasBudget`,
 and from a SUI coin object otherwise.
 
+The publishing wallet also gets the UpgradeCap and the VersionCap. Whoever holds them controls the contracts, so move
+both to a multisig address right away (see below). The MarketAdminCap stays with the auth-server.
+
+## Keeping the UpgradeCap and VersionCap in a multisig
+For example with three keys of which two must sign. Each signer needs an Ed25519, secp256k1 or secp256r1 key and
+passes on only its public key (`publicBase64Key` in `sui keytool list`):
+
+```
+sui keytool multi-sig-address --pks <pk1> <pk2> <pk3> --weights 1 1 1 --threshold 2
+sui client transfer --object-id <UpgradeCap> --to <multisig address>
+sui client transfer --object-id <VersionCap> --to <multisig address>
+```
+Keep the list of public keys, their order, the weights and the threshold: every signature needs them, and the address
+can't be recovered without them. The multisig address pays the gas for what it sends, so it needs some SUI.
+
+To send a transaction from the multisig, add `--sender <multisig address> --serialize-unsigned-transaction` to the
+`sui client` command. It prints the transaction bytes instead of sending them. Then:
+
+```
+sui keytool sign --address <signer> --data <tx bytes>          # each signer, gives a suiSignature
+sui keytool multi-sig-combine-partial-sig --pks <pk1> <pk2> <pk3> --weights 1 1 1 --threshold 2 --sigs <sig1> <sig2>
+sui client execute-signed-tx --tx-bytes <tx bytes> --signatures <multisigSerialized>
+```
+
+## Upgrading the contracts
+An upgrade keeps all objects (listings, assets, registrations), unlike publishing again. Sui only accepts it if all
+structs and the signatures of all `public` functions stay the same. Other functions can change, which is why only
+functions that other packages may need are `public`.
+
+The old version of the contracts stays callable forever. The `GlobalRegistry` therefore holds the version that may
+change the market, and functions such as `buy`, `create_listing` and `redeem` compare it with the `VERSION` constant
+of their package. The functions that end a redemption (accept, deliver, reject, reclaim) and `destroy_reservation` work
+in every version, so that an upgrade never leaves assets in escrow.
+
+1. Raise `VERSION` in `contracts/sources/registry.move` by one.
+2. Keep `Published.toml` and run `sui client upgrade --upgrade-capability <UpgradeCap>` in `contracts`, as a multisig
+   transaction if the UpgradeCap is in one. The CLI then doesn't see the result: set `published-at` to the new package
+   ID and raise `version` in `Published.toml` yourself, and leave `original-id` as it is.
+3. Switch the market to the new version, from the address that holds the VersionCap:
+   `sui client call --package <new package ID> --module registry --function migrate --args <GlobalRegistry> <VersionCap>`.
+   Until then only the old version works, afterwards only the new one. This can't be undone.
+4. In `shim.toml` and `auth-server.json`, set `packageId` to the new ID and `originalPackageId` to the ID of the first
+   version, and restart. A shim with the old ID can still search and finish open redemptions. Everything else fails
+   with a message that the contracts have another version.
+
+Types that a later version adds have the ID of that version in their name, not `originalPackageId`.
+
 ## Configuration (`shim.toml`)
 - `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,
   `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,
