@@ -4,8 +4,8 @@
 - [ ] Publish the contracts on testnet again (about 1.14 SUI) and update the IDs in `shim/shim.toml`,
       `auth-server/auth-server.json` and its example. The published package is from before the version check, so this
       shim doesn't work with it. Its listings and assets don't carry over, and ASes must register again.
-- [ ] Decide who holds the keys of the multisig for the UpgradeCap and VersionCap, and move both there right after
-      publishing (see `shim/README.md`).
+- [ ] Before moving to mainnet: define the multisig for the UpgradeCap and VersionCap (who holds the keys; 2 of 3 is the
+      plan), and move both there right after publishing (see `shim/README.md`).
 
 ## Easier setup
 - [ ] Listen only on localhost by default. The shim's port is open on all interfaces without authentication, so anyone
