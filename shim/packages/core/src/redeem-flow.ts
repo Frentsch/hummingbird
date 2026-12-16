@@ -35,7 +35,9 @@ export async function redeemFromAs(params: RedeemFromAsParams): Promise<Reservat
   const stream = params.listener.open(params.packageId);
   try {
     await stream.ready;
-    const result = await executeTransaction(params.client, params.signer, params.tx);
+    // The answer comes from the fullnode's event stream, often before the indexer knows the request.
+    // A reclaim waits for the indexer itself, like any later transaction of this wallet.
+    const result = await executeTransaction(params.client, params.signer, params.tx, { waitUntilVisible: false });
     const request = result.events
       .map(e => decodeEscrowEvent(params.packageId, e.eventType, e.bcs))
       .find(e => e?.kind === 'received');
