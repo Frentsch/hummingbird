@@ -57,6 +57,8 @@ import { bytesToSuiHex, ListingToQueryAsset, suiHexToBytes, SuiToRpcAsset } from
 
 const API_MAJOR_VERSION = 0;
 const API_MINOR_VERSION = 1;
+// How far in the future an asset may end, like in scion's marketplace.
+const ASSET_VALIDITY_MAX_SECS = 60 * 60 * 24 * 365;
 
 /**
  * Read assets created or changed by a transaction. Transaction effects do not say which
@@ -124,6 +126,9 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
       }
       if(asset.bandwidth<=0) throw new ConnectError('Bandwidth must be at least 1', Code.FailedPrecondition);
       if(!asset.startsAt || !asset.stopsAt) throw new ConnectError('Must specify start and end time', Code.FailedPrecondition);
+      if (Number(asset.stopsAt.seconds) > Date.now() / 1000 + ASSET_VALIDITY_MAX_SECS) {
+        throw new ConnectError('The asset may end at most one year from now (asset_validity_max)', Code.InvalidArgument);
+      }
       if(asset.bandwidthMin>asset.bandwidth) throw new ConnectError('Min bandwidth may not exceed bandwidth', Code.FailedPrecondition);
       if(asset.timeMinDuration>asset.stopsAt.seconds-asset.startsAt.seconds) throw new ConnectError('Min time duration must be at most the total duration', Code.FailedPrecondition);
       const isdAsId = state.config.as.isdAsId;
@@ -210,7 +215,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         splitCombineFeeAbsolute: BigInt(state.config.sui.gasBudget),
         supportsRedemptionDelegation: false,
         delegationHourlyFee: 0n,
-        assetValidityMax: 0, 
+        assetValidityMax: ASSET_VALIDITY_MAX_SECS,
       });
     },
 
