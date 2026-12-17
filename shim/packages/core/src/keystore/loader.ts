@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fromBase64 } from '@mysten/bcs';
+import { fromBase64, toBase64 } from '@mysten/bcs';
 import { encodeSuiPrivateKey, decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
@@ -99,3 +99,15 @@ export async function loadKeypairs(
   );
 }
 
+/** Create a keystore with one new Ed25519 key, in the Sui CLI's format. Never overwrites a file. */
+export async function createKeystore(path: string): Promise<Keypair> {
+  const keypair = new Ed25519Keypair();
+  const { secretKey } = decodeSuiPrivateKey(keypair.getSecretKey());
+  const entry = toBase64(Uint8Array.from([0x00, ...secretKey])); // 0x00 is the flag of Ed25519
+  try {
+    await writeFile(path, JSON.stringify([entry], null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  } catch (cause) {
+    throw new KeystoreError(`Could not create the keystore at ${path}: ${String(cause)}`, { cause });
+  }
+  return keypair;
+}

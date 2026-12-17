@@ -78,6 +78,15 @@ in every version, so that an upgrade never leaves assets in escrow.
 
 Types that a later version adds have the ID of that version in their name, not `originalPackageId`.
 
+## Creating a wallet and a config
+```
+pnpm exec sui-shim init --package-id <id> --global-registry-id <id> [--network testnet] [--config shim.toml]
+```
+creates a wallet in `sui.keystore` and a config that uses it for both buying and the AS, and prints the address to send
+SUI to. Both files go next to each other, and existing ones are never overwritten: if there is a config already, choose
+another file with `--config`; an existing keystore is used as it is. `--keystore` selects another keystore, for example
+the one of the Sui CLI. After an upgrade of the contracts, also pass `--original-package-id`.
+
 ## Configuration (`shim.toml`)
 - `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,
   `http://host:port` for plaintext), optional GraphQL endpoints (see below), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,

@@ -10,7 +10,7 @@
 ## Easier setup
 - [x] Approved: Listen only on localhost by default. The shim's port is open on all interfaces without authentication, so anyone
       who can reach it can spend the wallet's funds.
-- [ ] `sui-shim init`: create the wallet and the config, and show the address to fund.
+- [x] Approved: `sui-shim init`: create the wallet and the config, and show the address to fund.
 - [ ] Ship the contract IDs per network with the shim, so that users don't copy them.
 - [ ] Require `authServerUrl` and the AS wallet only from ASes, not from buyers.
 - [x] Approved: Keep the state that registration writes (object IDs) in its own file instead of rewriting `shim.toml`.
