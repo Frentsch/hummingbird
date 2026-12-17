@@ -8,7 +8,7 @@
       plan), and move both there right after publishing (see `shim/README.md`).
 
 ## Easier setup
-- [ ] Listen only on localhost by default. The shim's port is open on all interfaces without authentication, so anyone
+- [x] Approved: Listen only on localhost by default. The shim's port is open on all interfaces without authentication, so anyone
       who can reach it can spend the wallet's funds.
 - [ ] `sui-shim init`: create the wallet and the config, and show the address to fund.
 - [ ] Ship the contract IDs per network with the shim, so that users don't copy them.

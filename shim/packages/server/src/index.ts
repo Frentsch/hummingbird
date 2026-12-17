@@ -91,8 +91,12 @@ export async function startServer(configPath: string): Promise<void> {
       : err);
     process.exit(1);
   });
-  rpcServer.listen(config.market.grpcPort, () => {
-    console.log(`[debug] [gRPC/Connect] listening on port ${config.market.grpcPort} (HTTP/1.1 + HTTP/2)`);
+  const { listenAddress, grpcPort } = config.market;
+  if (!/^(127\.|::1$|localhost$)/.test(listenAddress)) {
+    console.warn(`WARNING: listening on ${listenAddress}. Anyone who can reach port ${grpcPort} there can spend the wallets' funds`);
+  }
+  rpcServer.listen(grpcPort, listenAddress, () => {
+    console.log(`[debug] [gRPC/Connect] listening on ${listenAddress} port ${grpcPort} (HTTP/1.1 + HTTP/2)`);
   });
 
   const shutdown = () => {

@@ -32,6 +32,8 @@ export const ConfigSchema = z.object({
   }),
   market: z.object({
     authServerUrl: z.string(),
+    // Nothing authenticates callers, so whoever can reach this address can spend the wallets' funds.
+    listenAddress: z.string().default('127.0.0.1'),
     grpcPort: z.number().int().min(1).max(65535).default(9091),
     dbPath: z.string(),
     coinType: z.string().default("0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"),

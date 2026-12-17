@@ -33,6 +33,7 @@ describe('loadConfig', () => {
       const cfg = await loadConfig(path);
       expect(cfg.sui.network).toBe('testnet');
       expect(cfg.market.grpcPort).toBe(9090);
+      expect(cfg.market.listenAddress).toBe('127.0.0.1');
       expect(cfg.market.coinType).toBe('0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI');
     } finally {
       await unlink(path);
