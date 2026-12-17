@@ -18,7 +18,7 @@ const ABORTS: Record<string, Record<string, Abort>> = {
     '0': ['InvalidArgument', "Invalid time interval: it must end after it starts, be at least as long as the asset's minimum duration, and a split must lie inside the asset's interval"],
     '1': ['InvalidArgument', "Invalid bandwidth: the minimum must be above 0 and not exceed the bandwidth or the maximum, a split must be smaller than the asset, and assets can only be combined over time if their bandwidth is equal"],
     '2': ['InvalidArgument', 'Invalid time granularity'],
-    '3': ['InvalidArgument', 'The ingress and egress asset must have the same AS, interval and bandwidth, and have their ingress and egress interface set'],
+    '3': ['InvalidArgument', 'Redeeming needs either one interface-pair asset, or an ingress and an egress asset with the same AS, interval and bandwidth'],
     '4': ['InvalidArgument', 'Only assets of the same AS and interface can be combined'],
     '6': ['InvalidArgument', "The assets can't be combined: they don't cover the same interval"],
     '7': ['PermissionDenied', "The wallet isn't allowed to do this: it isn't the buyer or the AS of this asset, or its AsAuthCap is wrong or expired"],

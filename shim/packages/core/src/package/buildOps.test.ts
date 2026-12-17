@@ -127,6 +127,8 @@ describe('transaction builders', () => {
     expect(() => redeemableOverlap(INGRESS, { ...EGRESS, startTime: 600n, expTime: 900n })).toThrow(/overlap/);
     expect(() => redeemableOverlap(INGRESS, { ...EGRESS, isdAsId: 2n })).toThrow(/same AS/);
     expect(() => redeemableOverlap(EGRESS, INGRESS)).toThrow(/ingress interface/);
+    expect(() => redeemableOverlap({ ...INGRESS, ifEgressId: 6 }, EGRESS)).toThrow(/interface-pair/);
+    expect(() => redeemableOverlap(INGRESS, { ...EGRESS, ifIngressId: 0 })).toThrow(/interface-pair/);
   });
 
   it('buildDeliverReservation returns a Transaction', () => {

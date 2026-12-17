@@ -343,6 +343,9 @@ module hummingbird::hummingbird_asset {
     // so that an upgrade never leaves assets stuck in escrow.
 
     /// Buyer puts an ingress + egress pair in escrow and asks the AS for a reservation.
+    ///
+    /// An interface-pair asset can't be one of them: it was sold only for its own pair, and the AS
+    /// wouldn't see that its other interface was ignored.
     public fun redeem(
         global: &GlobalRegistry,
         ingress_asset: HummingbirdAsset,
@@ -356,7 +359,9 @@ module hummingbird::hummingbird_asset {
             ingress_asset.isd_as_id == egress_asset.isd_as_id
                 && ingress_asset.issuer == egress_asset.issuer
                 && option::is_some(&ingress_asset.if_ingress_id)
+                && option::is_none(&ingress_asset.if_egress_id)
                 && option::is_some(&egress_asset.if_egress_id)
+                && option::is_none(&egress_asset.if_ingress_id)
                 && ingress_asset.start_time == egress_asset.start_time
                 && ingress_asset.exp_time == egress_asset.exp_time
                 && ingress_asset.bandwidth == egress_asset.bandwidth,
@@ -676,6 +681,31 @@ module hummingbird::hummingbird_asset {
         std::unit_test::destroy(global);
         sc.end();
     }
+
+    /// Redeems an asset for interface 1 to egress_of_first and one for ingress_of_second to 2.
+    #[test_only]
+    fun redeem_as_halves(egress_of_first: Option<u32>, ingress_of_second: Option<u32>) {
+        let ctx = &mut tx_context::dummy();
+        let clock = sui::clock::create_for_testing(ctx);
+        let global = registry::global_for_testing(false, ctx);
+        let mut first = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        first.if_egress_id = egress_of_first;
+        let mut second = new_for_testing(100, 0, 600, 60, 120, 3600, false, ctx);
+        second.if_ingress_id = ingress_of_second;
+        second.if_egress_id = option::some(2);
+        redeem(&global, first, second, b"key", &clock, ctx);
+        clock.destroy_for_testing();
+        std::unit_test::destroy(global);
+    }
+
+    #[test]
+    fun redeem_takes_one_sided_assets() { redeem_as_halves(option::none(), option::none()) }
+
+    #[test, expected_failure(abort_code = EAssetMismatch)]
+    fun redeem_refuses_a_pair_as_ingress_asset() { redeem_as_halves(option::some(6), option::none()) }
+
+    #[test, expected_failure(abort_code = EAssetMismatch)]
+    fun redeem_refuses_a_pair_as_egress_asset() { redeem_as_halves(option::none(), option::some(0)) }
 
     #[test]
     fun deliver_pair_asset() {
