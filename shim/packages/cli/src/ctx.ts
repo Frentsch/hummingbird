@@ -22,7 +22,7 @@ export interface CliCtx {
 
 export async function makeCtx(configPath: string): Promise<CliCtx> {
   const config = await loadConfig(configPath);
-  const client = createSuiClient(config.sui.network);
+  const client = createSuiClient(config.sui.network, config.sui.graphql);
   const keypairs = await loadKeypairs({ path: config.sui.keystorePath });
   const signer = resolveSigner(keypairs, config.as.walletAddress);
   const clientSigner = resolveSigner(keypairs, config.client.walletAddress);

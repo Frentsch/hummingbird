@@ -6,6 +6,15 @@ const NetworkSchema = z.enum(['testnet', 'mainnet', 'devnet', 'localnet']);
 
 export const DEFAULT_CONFIG_PATH = './shim.toml';
 
+const GraphQLEndpointSchema = z.object({
+  url: z.url(),
+  // Sent in the header apiKeyHeader, only to this endpoint.
+  apiKey: z.string().optional(),
+  apiKeyHeader: z.string().default('x-api-key'),
+});
+
+export type GraphQLEndpoint = z.infer<typeof GraphQLEndpointSchema>;
+
 // What registering the AS and creating interfaces finds out. Kept in the state file.
 const AsStateSchema = z.object({
   isdAsId: z.string().optional(),
@@ -25,6 +34,8 @@ export const ConfigSchema = z.object({
   sui: z.object({
     network: NetworkSchema,
     grpcUrl: z.string().optional(),
+    // GraphQL endpoints in the order to try them. Default: the public one of the network.
+    graphql: z.array(GraphQLEndpointSchema).min(1).optional(),
     gasBudget: z.number().int().min(0).default(5_000_000),
     keystorePath: z.string(),
     // The current version of the contracts, which transactions call.

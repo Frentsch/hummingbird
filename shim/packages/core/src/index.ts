@@ -15,7 +15,7 @@ export * from './escrow-requests.js';
 export { redeemFromAs, resumeRedemption } from './redeem-flow.js';
 export type { RedeemFromAsParams, ResumeRedemptionParams } from './redeem-flow.js';
 export { ConfigSchema, loadConfig, saveState, statePath, typePackageId } from './config.js';
-export type { Config } from './config.js';
+export type { Config, GraphQLEndpoint } from './config.js';
 export * from './helpers.js';
 export * from './helpers/registry.js';
 export * from './types/index.js';

@@ -23,7 +23,7 @@ import { startReservationUpkeep } from './reservation-upkeep.js';
 
 export async function startServer(configPath: string): Promise<void> {
   const config = await loadConfig(configPath);
-  const client = createSuiClient(config.sui.network);
+  const client = createSuiClient(config.sui.network, config.sui.graphql);
 
   const suiKeypairs = await loadKeypairs({ path: config.sui.keystorePath });
   const asSigner = resolveSigner(suiKeypairs, config.as.walletAddress);

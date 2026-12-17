@@ -28,7 +28,7 @@
       ("object … is unavailable for consumption").
 
 ## Sui endpoints
-- [ ] Make the GraphQL URL configurable (hard-coded in `shim/packages/core/src/sui-client.ts`, only `grpcUrl` can be
+- [x] Approved: Make the GraphQL URL configurable (hard-coded in `shim/packages/core/src/sui-client.ts`, only `grpcUrl` can be
       set), with an optional API key and a fallback endpoint.
 - [ ] Decide on the defaults. Proposal: public endpoints for buyers, an own provider or node for ASes. Check the
       providers' free quotas against the measured requests first (buying a pair takes 11, redeeming 9 for buyer and

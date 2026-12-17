@@ -2,6 +2,8 @@ import { SuiGraphQLClient } from '@mysten/sui/graphql';
 import { SuiGrpcClient, GrpcWebFetchTransport } from '@mysten/sui/grpc';
 import { GrpcTransport } from '@protobuf-ts/grpc-transport';
 import { ChannelCredentials } from '@grpc/grpc-js';
+import type { GraphQLEndpoint } from './config.js';
+import { failoverFetch } from './failover-fetch.js';
 import type { Network } from './package/manifest.js';
 
 export type { SuiGraphQLClient, SuiGrpcClient };
@@ -20,9 +22,10 @@ const GRPC_FALLBACK_URLS: Record<Network, string> = {
   localnet: 'http://127.0.0.1:9000',
 };
 
-/** Return a SuiGraphQLClient pointed at the given network's GraphQL endpoint. */
-export function createSuiClient(network: Network): SuiGraphQLClient {
-  return new SuiGraphQLClient({ url: GRAPHQL_URLS[network], network });
+/** Return a SuiGraphQLClient for the given endpoints, or for the network's public one if there are none. */
+export function createSuiClient(network: Network, endpoints?: GraphQLEndpoint[]): SuiGraphQLClient {
+  if (!endpoints?.length) return new SuiGraphQLClient({ url: GRAPHQL_URLS[network], network });
+  return new SuiGraphQLClient({ url: endpoints[0]!.url, network, fetch: failoverFetch(endpoints) });
 }
 
 /**

@@ -80,7 +80,7 @@ Types that a later version adds have the ID of that version in their name, not `
 
 ## Configuration (`shim.toml`)
 - `[sui]`: network (`testnet`, `mainnet`, `devnet`, `localnet`), optional `grpcUrl` (`host:port` for TLS,
-  `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,
+  `http://host:port` for plaintext), optional GraphQL endpoints (see below), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,
   `packageId` is the current version and `originalPackageId` the first one, whose ID stays in all type and event names.
   Without `originalPackageId`, the two are the same.
 - `[as]`: the AS operator wallet (`walletAddress`).
@@ -97,6 +97,22 @@ Registering the AS writes `isdAsId`, `asRegistryId`, `asAuthCapId` and `sellerAu
 `shim.state.json` for `shim.toml`. The shim never changes the config itself. Configs from before that have these values
 under `[as]` still work, but the state file takes precedence. The state belongs to one deployment of the contracts: if
 `globalRegistryId` changes, it is ignored, and the AS must register again.
+
+### GraphQL endpoints
+By default, the shim uses the public GraphQL endpoint of the network. To use others, list them in the order to try them:
+
+```
+[[sui.graphql]]
+url = "https://sui.provider.example/graphql"
+apiKey = "..."
+apiKeyHeader = "x-api-key"   # the default
+
+[[sui.graphql]]
+url = "https://graphql.testnet.sui.io/graphql"
+```
+The next endpoint is used if one can't be reached, answers with an error such as 429 (too many requests), or takes longer
+than 10 s. After a minute, the shim tries the first one again. The public endpoint is only a fallback if it is in the
+list. An API key is only sent to its own endpoint. This doesn't apply to gRPC, which only uses `grpcUrl`.
 
 Use different wallets for the auth-server and the AS: a wallet used by two processes can make one of them
 build a transaction with an outdated gas coin.
