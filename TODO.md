@@ -13,7 +13,7 @@
 - [ ] `sui-shim init`: create the wallet and the config, and show the address to fund.
 - [ ] Ship the contract IDs per network with the shim, so that users don't copy them.
 - [ ] Require `authServerUrl` and the AS wallet only from ASes, not from buyers.
-- [ ] Keep the state that registration writes (object IDs) in its own file instead of rewriting `shim.toml`.
+- [x] Approved: Keep the state that registration writes (object IDs) in its own file instead of rewriting `shim.toml`.
 - [ ] Publish a Docker image and an npm package with compiled code instead of running the sources with tsx.
 - [ ] Replace `better-sqlite3` with Node's built-in SQLite: it needs a build per Node version and fails on Node 26.
 - [ ] `bin/sui-shim.js` starts a child process that keeps running when its parent is killed.

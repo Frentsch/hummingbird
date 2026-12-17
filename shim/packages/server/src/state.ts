@@ -24,7 +24,7 @@ export type AsSession = (req: RedeemAssetFromASRequest) => void;
 
 export interface AppState {
   config: Config;
-  /** Path the config was loaded from; registration writes new object IDs back to it. */
+  /** Path the config was loaded from; registration writes new object IDs to the state file next to it. */
   configPath: string;
   client: SuiGraphQLClient;
   grpcClient: SuiGrpcClient;

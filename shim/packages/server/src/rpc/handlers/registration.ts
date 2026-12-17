@@ -5,7 +5,7 @@ import { AccountService } from '../gen/hummingbird/v1/account_connect.js';
 import { CreateChallengeResponse, RegisterASResponse } from '../gen/hummingbird/v1/account_pb.js';
 import { ASRegistrationService } from '../gen/hummingbird/v1/registration_connect.js';
 import { ShimCreateChallengeRequest, ShimRegisterASRequest } from '../gen/hummingbird/v1/registration_pb.js';
-import { buildRegisterSeller, executeTransaction, extractCreatedObjectId, getObjectType, saveConfig, typePackageId, u64ToIsdAsId } from '@sui-shim/core';
+import { buildRegisterSeller, executeTransaction, extractCreatedObjectId, getObjectType, saveState, typePackageId, u64ToIsdAsId } from '@sui-shim/core';
 import type { AppState } from '../../state.js';
 import { toConnectError } from '../errors.js';
 import { deriveObjectID } from '@mysten/sui/utils';
@@ -80,7 +80,7 @@ export function createRegistrationServiceImpl(
           state.config.as.asAuthCapId = asAuthCapId;
           state.config.as.isdAsId = u64ToIsdAsId(result.isdAsId);
           state.config.as.asRegistryId = deriveObjectID(state.config.sui.globalRegistryId!, 'u64',  bcs.U64.serialize(result.isdAsId).toBytes());
-          await saveConfig(state.config, state.configPath);
+          await saveState(state.config, state.configPath);
         }
         
         //create seller auth token if not exists
@@ -99,11 +99,11 @@ export function createRegistrationServiceImpl(
           );
           const sellerAuthTokenId = extractCreatedObjectId(sellerResult, sellerAuthTokenType);
           state.config.as.sellerAuthTokenId = sellerAuthTokenId;
-          await saveConfig(state.config, state.configPath);
+          await saveState(state.config, state.configPath);
         } else if (!sellerTokens.some(token => token.objectId === state.config.as.sellerAuthTokenId)) {
-          // For example after the config was set up again for the same wallet or a new deployment.
+          // For example after the state file was lost for the same wallet or a new deployment.
           state.config.as.sellerAuthTokenId = sellerTokens[0]!.objectId;
-          await saveConfig(state.config, state.configPath);
+          await saveState(state.config, state.configPath);
         }
               
         return new RegisterASResponse({ jwtPublisher: 'dummy-token', jwtRedemption: 'dummy-token' });

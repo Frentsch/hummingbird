@@ -118,7 +118,7 @@ function filterReservation(r: Reservation, req: FetchReservationsRequest): boole
 async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAsset) : Promise<TxResult> {
   if(!state.config.as.isdAsId || !state.config.as.asRegistryId || !state.config.as.asAuthCapId || !state.config.as.sellerAuthTokenId) {
     const missing = (['isdAsId', 'asRegistryId', 'asAuthCapId', 'sellerAuthTokenId'] as const).filter(key => !state.config.as[key]);
-    throw new ConnectError(`The AS isn't registered: as.${missing.join(', as.')} not set in the config. Register the AS first`, Code.Unauthenticated);
+    throw new ConnectError(`The AS isn't registered: ${missing.join(', ')} missing. Register the AS first`, Code.Unauthenticated);
   }
       
       if(!state.config.sui.globalRegistryId) throw new ConnectError('No marketplace configured. Set the globalRegistryId in the config', Code.NotFound);
@@ -230,7 +230,7 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
         include: { json: true}
       });
       if (!state.config.as.sellerAuthTokenId) {
-        throw new ConnectError("The AS isn't registered: as.sellerAuthTokenId not set in the config. Register the AS first", Code.Unauthenticated);
+        throw new ConnectError("The AS isn't registered: sellerAuthTokenId missing. Register the AS first", Code.Unauthenticated);
       }
 
       for(const update of assetUpdates){

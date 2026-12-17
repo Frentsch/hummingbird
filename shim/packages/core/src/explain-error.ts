@@ -34,7 +34,7 @@ const ABORTS: Record<string, Record<string, Abort>> = {
     '2': ['InvalidArgument', "Invalid bandwidth: the part that is bought and the part that remains must both respect the listing's bandwidth limits"],
     '3': ['PermissionDenied', NOT_AUTHORIZED],
     '5': ['InvalidArgument', 'The price is higher than max_price'],
-    '6': ['PermissionDenied', "The listing belongs to another seller, or as.sellerAuthTokenId in the config isn't the one it was published with"],
+    '6': ['PermissionDenied', "The listing belongs to another seller, or sellerAuthTokenId in the state file isn't the one it was published with"],
     '7': ['FailedPrecondition', "The listing hasn't expired yet"],
   },
   registry: {

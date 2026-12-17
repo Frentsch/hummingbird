@@ -15,7 +15,7 @@ import {
   DEFAULT_COIN_TYPE,
   extractCreatedObjectId,
   getObjectType,
-  saveConfig,
+  saveState,
   listingInterfaceId,
   DeliveryListener,
   createSuiGrpcClient,
@@ -75,7 +75,7 @@ export function makeCallCommand(): Command {
 
       if(opts.setActive){
         ctx.config.as.sellerAuthTokenId = sellerToken;
-        saveConfig(ctx.config, opts.config);
+        await saveState(ctx.config, opts.config);
       }
     }),
   );
@@ -88,7 +88,7 @@ export function makeCallCommand(): Command {
           .description('Create a new Interface object for this AS')
           .option('--as-registry-id <id>', 'AsRegistry shared object ID (fallback: package.globalRegistryId in config)')
           .option('--as-auth-cap-id <id>', 'AsAuthCap object ID (fallback: as.asAuthCapId in config)')
-          .option('--save', 'Save to Interface list in config')
+          .option('--save', 'Save to the interface list in the state file')
           .requiredOption('--interface-id <n>', 'Interface identifier (u16)', parseInt),
       ),
     ).action(
@@ -112,8 +112,8 @@ export function makeCallCommand(): Command {
         console.log(`Created new Interface for ${ctx.config.as.isdAsId} at ${interfaceObjId}`);
 
         if(opts.save){
-          ctx.config.as.interfaces?.push(interfaceObjId);
-          saveConfig(ctx.config, opts.config);
+          (ctx.config.as.interfaces ??= []).push(interfaceObjId);
+          await saveState(ctx.config, opts.config);
         }
       },
     ),
@@ -166,7 +166,7 @@ export function makeCallCommand(): Command {
           ? deriveIfIdFromAS(asRegistryId, ifId)
           : ctx.config.as.interfaces?.[0];
         if (!interfaceObjectId) {
-          console.log("Must specify one of --ingress-id, --egress-id or set as.interfaces in config");
+          console.log("Must specify one of --ingress-id, --egress-id or create an interface with --save");
           return;
         }
         // Fetch interface object to get isd_as_id.

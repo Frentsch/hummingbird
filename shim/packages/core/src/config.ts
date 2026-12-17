@@ -1,10 +1,25 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { parse, stringify } from 'smol-toml';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { parse } from 'smol-toml';
 import { z } from 'zod';
 
 const NetworkSchema = z.enum(['testnet', 'mainnet', 'devnet', 'localnet']);
 
 export const DEFAULT_CONFIG_PATH = './shim.toml';
+
+// What registering the AS and creating interfaces finds out. Kept in the state file.
+const AsStateSchema = z.object({
+  isdAsId: z.string().optional(),
+  asRegistryId: z.string().optional(),
+  asAuthCapId: z.string().optional(),
+  sellerAuthTokenId: z.string().optional(),
+  interfaces: z.array(z.string()).optional(),
+});
+
+const StateSchema = z.object({
+  // The deployment that the objects belong to.
+  globalRegistryId: z.string(),
+  as: AsStateSchema,
+});
 
 export const ConfigSchema = z.object({
   sui: z.object({
@@ -18,12 +33,8 @@ export const ConfigSchema = z.object({
     originalPackageId: z.string().optional(),
     globalRegistryId: z.string()
   }),
-  as: z.object({
-    isdAsId: z.string().optional(),
-    asRegistryId: z.string().optional(),
-    asAuthCapId: z.string().optional(),
-    sellerAuthTokenId: z.string().optional(),
-    interfaces: z.array(z.string()).optional(),
+  // The state can also be set here, but the state file takes precedence.
+  as: AsStateSchema.extend({
     walletAddress: z.string().optional(),
   }),
   client: z.object({
@@ -49,6 +60,12 @@ export function typePackageId(config: { sui: Pick<Config['sui'], 'packageId' | '
   return config.sui.originalPackageId ?? config.sui.packageId;
 }
 
+/** shim.toml → shim.state.json, so that each config has its own state. */
+export function statePath(configPath: string = DEFAULT_CONFIG_PATH): string {
+  return `${configPath.replace(/\.toml$/, '')}.state.json`;
+}
+
+/** Load the config, with the state from the state file filled in. */
 export async function loadConfig(path?: string): Promise<Config> {
   path = path ?? DEFAULT_CONFIG_PATH;
   let raw: string;
@@ -70,9 +87,38 @@ export async function loadConfig(path?: string): Promise<Config> {
     const issues = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid config at ${path}:\n${issues}`);
   }
-  return result.data;
+  const config = result.data;
+  Object.assign(config.as, await loadAsState(statePath(path), config.sui.globalRegistryId));
+  return config;
 }
 
-export async function saveConfig(config: Config, path?: string, ): Promise<void> {
-  await writeFile(path??DEFAULT_CONFIG_PATH, stringify(config), 'utf-8');
+async function loadAsState(path: string, globalRegistryId: string): Promise<z.infer<typeof AsStateSchema>> {
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(`Cannot read state file at ${path}: ${String(err)}`);
+  }
+
+  let state: z.infer<typeof StateSchema>;
+  try {
+    state = StateSchema.parse(JSON.parse(raw));
+  } catch (err) {
+    throw new Error(`Invalid state file at ${path}: ${String(err)}`);
+  }
+  if (state.globalRegistryId !== globalRegistryId) {
+    console.warn(`Ignoring ${path}: it belongs to the deployment with the GlobalRegistry ${state.globalRegistryId}`);
+    return {};
+  }
+  return state.as;
+}
+
+/** Write the state in config.as to the state file of the config at configPath. */
+export async function saveState(config: Config, configPath?: string): Promise<void> {
+  const path = statePath(configPath);
+  const state = { globalRegistryId: config.sui.globalRegistryId, as: AsStateSchema.parse(config.as) };
+  // Renaming replaces the file in one step, so that it is never half written.
+  await writeFile(`${path}.tmp`, JSON.stringify(state, null, 2) + '\n', 'utf-8');
+  await rename(`${path}.tmp`, path);
 }

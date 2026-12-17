@@ -83,8 +83,7 @@ Types that a later version adds have the ID of that version in their name, not `
   `http://host:port` for plaintext), keystore path, package and GlobalRegistry IDs. After an upgrade of the contracts,
   `packageId` is the current version and `originalPackageId` the first one, whose ID stays in all type and event names.
   Without `originalPackageId`, the two are the same.
-- `[as]`: the AS operator wallet (`walletAddress`) and the AS objects. Registration fills in `isdAsId`,
-  `asRegistryId`, `asAuthCapId` and `sellerAuthTokenId` and writes them back to the config file.
+- `[as]`: the AS operator wallet (`walletAddress`).
 - `[client]`: the buyer wallet (`walletAddress`), redemption timeout.
 - `[market]`: auth-server URL, the address and port the shim listens on (`listenAddress`, `grpcPort`), reservation
   database, coin type.
@@ -92,6 +91,12 @@ Types that a later version adds have the ID of that version in their name, not `
 The shim doesn't check who calls it, so anyone who can reach its port can spend the wallets' funds. By default it
 therefore only listens on `127.0.0.1`. If the AS or the client runs on another machine, set `listenAddress` to an
 address that only they can reach, or `0.0.0.0` for all interfaces behind a firewall.
+
+### State file
+Registering the AS writes `isdAsId`, `asRegistryId`, `asAuthCapId` and `sellerAuthTokenId` to a file next to the config:
+`shim.state.json` for `shim.toml`. The shim never changes the config itself. Configs from before that have these values
+under `[as]` still work, but the state file takes precedence. The state belongs to one deployment of the contracts: if
+`globalRegistryId` changes, it is ignored, and the AS must register again.
 
 Use different wallets for the auth-server and the AS: a wallet used by two processes can make one of them
 build a transaction with an outdated gas coin.

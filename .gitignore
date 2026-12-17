@@ -81,3 +81,7 @@ contracts/build
 
 # keys
 shim/auth-keypair.json
+
+# written by the shim
+shim/**/*.state.json
+shim/**/reservations.db*
