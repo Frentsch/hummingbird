@@ -33,7 +33,7 @@
 - [ ] Decide on the defaults. Proposal: public endpoints for buyers, an own provider or node for ASes. Check the
       providers' free quotas against the measured requests first (buying a pair takes 11, redeeming 9 for buyer and
       AS together, an idle daemon about 1 in 30 s plus one open stream).
-- [ ] Search with one GraphQL query for all listings instead of walking through every AS and interface (12 requests
+- [x] Approved: Search with one GraphQL query for all listings instead of walking through every AS and interface (12 requests
       for 76 listings, 2 with one query).
 
 ## To discuss with the scion maintainers

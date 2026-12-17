@@ -31,10 +31,9 @@ import {
   getObjectType,
   extractCreatedObjectId,
   getObjectFields,
+  getAllListings,
   getAllListingsOf,
   listAllOwnedObjects,
-  getAllInterfacesOf,
-  getAllRegistries,
   redeemFromAs,
   insertReservation,
   queryReservations,
@@ -324,42 +323,14 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
             .map((obj: any) => ListingToQueryAsset(obj))
             .filter((asset: SearchAsset) => filterAsset(asset, _req));
         }
-        var marketListings: any[] = [];
-        if (_req.ia) {
-          const isdAsId = _req.ia;
-          const asRegistryId = deriveRegistryId(state.config.sui.globalRegistryId, isdAsId)
-          
-          if (_req.ifIdIngress || _req.ifIdEgress) {
-            console.log("Find specific Interface");
-            const interfaceId = _req.ifIdIngress ?? _req.ifIdEgress;
-            if (isdAsId === undefined || interfaceId === undefined) throw new ConnectError("ia and interface id must be specified", Code.InvalidArgument);
-
-            const interfaceObjId = deriveIfIdFromAS(asRegistryId, interfaceId) 
-            console.log(`Interface: ${interfaceObjId}`);
-
-            marketListings = await getAllListingsOf(interfaceObjId, state.config.market.coinType,state.client);
-            
-          } else {
-            const interfaceIds = await getAllInterfacesOf(asRegistryId, state.client);
-
-            const listings: any[] = [];
-            for (const interfaceId of interfaceIds) {
-              const ls = await getAllListingsOf(interfaceId, state.config.market.coinType,state.client);
-              listings.push(...ls);
-            }
-            marketListings = listings
-          }
+        let marketListings: any[];
+        const interfaceId = _req.ifIdIngress ?? _req.ifIdEgress;
+        if (_req.ia && interfaceId !== undefined) {
+          // Only this interface's listings, which stays cheap however many others there are.
+          const asRegistryId = deriveRegistryId(state.config.sui.globalRegistryId, _req.ia);
+          marketListings = await getAllListingsOf(deriveIfIdFromAS(asRegistryId, interfaceId), state.config.market.coinType, state.client);
         } else {
-          const result: any[] = [];
-          const asRegistries = await getAllRegistries(state.config.sui.globalRegistryId, state.client);
-          for (const asRegistry of asRegistries) {
-            const interfaces = await getAllInterfacesOf(asRegistry, state.client);
-            for (const interfaceId of interfaces) {
-              const listings = await getAllListingsOf(interfaceId, state.config.market.coinType, state.client);
-              result.push(...listings);
-            }
-          }
-          marketListings = result
+          marketListings = await getAllListings(typePackageId(state.config), state.config.market.coinType, state.client);
         }
         assets = ListingsToAssets(marketListings)
       }

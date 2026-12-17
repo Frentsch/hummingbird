@@ -1,4 +1,3 @@
-import { deriveObjectID } from '@mysten/sui/utils';
 import type { SuiClientTypes } from '@mysten/sui/client';
 import type { SuiGraphQLClient } from '../sui-client.js';
 
@@ -44,49 +43,42 @@ export async function getAllListingsOf(interfaceId: string, coinType: string, cl
     return objects.filter(obj => !(obj instanceof Error) && obj.type.includes(coinType));
 }
 
-export async function getAllInterfacesOf(asRegistryId: string, client: SuiGraphQLClient): Promise<string[]> {
-    const registryObj = await getObjectIfExists(client, asRegistryId);
-    if(!registryObj) return []
-    const registryJson = registryObj.json;
-    if (!registryJson) return [];
-
-    const interfacesBag = registryJson['interfaces'] as { id: string } | undefined;
-    const bagId = interfacesBag?.id;
-    if (!bagId) return [];
-
-    const interfaceIds: string[] = [];
-    let cursor: string | null = null;
-    while (true) {
-        const result: SuiClientTypes.ListDynamicFieldsResponse = await client.listDynamicFields({ parentId: bagId, cursor });
-        interfaceIds.push(...result.dynamicFields.map(f => {
-            return deriveObjectID(asRegistryId, 'u32', f.name.bcs);
-        }));
-        if (!result.hasNextPage) break;
-        cursor = result.cursor;
+// Listings are created in the bag of their interface and only leave it when they are destroyed, so
+// all live objects of their type are exactly the listings on the market.
+const LISTINGS_QUERY = `
+  query Listings($type: String!, $cursor: String) {
+    objects(filter: { type: $type }, first: 50, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { address asMoveObject { contents { json } } }
     }
+  }
+`;
 
-    return interfaceIds;
+interface ListingsPage {
+    objects: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: { address: string; asMoveObject: { contents: { json: Record<string, unknown> } } }[];
+    };
 }
 
-export async function getAllRegistries(globalRegistryId: string, client: SuiGraphQLClient): Promise<string[]> {
-    const registryObj = await client.getObject({ objectId: globalRegistryId, include: { json: true } });
-    const registryJson = registryObj.object.json;
-    if (!registryJson) return [];
-
-    const asRegistriesBag = registryJson['as_registries'] as { id: string } | undefined;
-    const bagId = asRegistriesBag?.id;
-    if (!bagId) return [];
-
-    const registryIds: string[] = [];
+/** The listings of all ASes and interfaces, 50 per request. */
+export async function getAllListings(
+    typePackageId: string,
+    coinType: string,
+    client: SuiGraphQLClient,
+): Promise<{ objectId: string; json: Record<string, unknown> }[]> {
+    const type = `${typePackageId}::marketplace::AssetListing<${coinType}>`;
+    const listings: { objectId: string; json: Record<string, unknown> }[] = [];
     let cursor: string | null = null;
     while (true) {
-        const result: SuiClientTypes.ListDynamicFieldsResponse = await client.listDynamicFields({ parentId: bagId, cursor });
-        registryIds.push(...result.dynamicFields.map(f =>
-            deriveObjectID(globalRegistryId, 'u64', f.name.bcs)
-        ));
-        if (!result.hasNextPage) break;
-        cursor = result.cursor;
+        const { data, errors }: { data?: unknown; errors?: readonly { message: string }[] } =
+            await client.query({ query: LISTINGS_QUERY, variables: { type, cursor } });
+        const page = data as ListingsPage | undefined;
+        if (errors?.length || !page) {
+            throw new Error(`Cannot list the assets on the market: ${errors?.[0]?.message ?? 'no data returned'}`);
+        }
+        listings.push(...page.objects.nodes.map(n => ({ objectId: n.address, json: n.asMoveObject.contents.json })));
+        if (!page.objects.pageInfo.hasNextPage) return listings;
+        cursor = page.objects.pageInfo.endCursor;
     }
-
-    return registryIds;
 }
