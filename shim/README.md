@@ -188,6 +188,13 @@ Redeeming puts the assets in escrow (a shared `RedeemRequest` object) until it e
    - `reclaim_assets`: the AS did not accept in time, or did not deliver before the lock ended. The buyer's shim
      takes the assets back.
 
+The AS answers with its `AsAuthCap`, which must be valid for the AS of the assets. It doesn't matter which wallet holds it
+or which one issued the assets. Two consequences for an AS:
+- Run only one shim per AS. Each running shim with an `AsAuthCap` of the AS answers every request, and since the contents
+  of a transaction are public even if it fails, the buyer could get two keys for one asset.
+- Once the `AsAuthCap` has expired, the AS can't answer redemptions of assets it already sold, and the buyers' shims take
+  the assets back. Register the AS again before that.
+
 `RedeemAsset` therefore returns a reservation, or an error after the assets were returned. If the buyer's shim stops
 in between, the assets stay in escrow. On the next start, the daemon looks for escrows of its buyer wallet, waits as
 long as the AS still has time, and then stores the reservation or takes the assets back. Without a daemon, find the

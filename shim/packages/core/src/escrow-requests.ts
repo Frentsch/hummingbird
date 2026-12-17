@@ -4,7 +4,6 @@ import { SuiTransactionError } from './errors.js';
 /** A redeem request whose assets are still in escrow. */
 export interface OpenRedeemRequest {
   requestObjectId: string;
-  issuer: string;
   buyer: string;
   ia: bigint;
   ingressId: number;
@@ -44,7 +43,6 @@ interface RawAsset {
   bandwidth: number;
   start_time: string;
   exp_time: string;
-  issuer: string;
 }
 
 interface RawRequest {
@@ -82,7 +80,6 @@ export async function listOpenRedeemRequests(
       const { asset, egress_asset, buyer, accepted, reclaimable_at_ms } = node.asMoveObject.contents.json;
       const request: OpenRedeemRequest = {
         requestObjectId: node.address,
-        issuer: asset.issuer,
         buyer,
         ia: BigInt(asset.isd_as_id),
         ingressId: asset.if_ingress_id,

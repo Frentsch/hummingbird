@@ -24,11 +24,11 @@ const ID = '0x' + '1'.repeat(64);
 const WALLET = '0x' + '2'.repeat(64);
 
 const receivedBytes = bcs.struct('E', {
-  id: bcs.Address, issuer: bcs.Address, buyer: bcs.Address, key: bcs.byteVector(),
+  id: bcs.Address, ia: bcs.u64(), buyer: bcs.Address, key: bcs.byteVector(),
   ingress: bcs.u32(), egress: bcs.u32(), bandwidth: bcs.u32(), start: bcs.u64(), exp: bcs.u64(),
   reclaimableAt: bcs.u64(), window: bcs.u64(), lock: bcs.u64(),
 }).serialize({
-  id: ID, issuer: WALLET, buyer: WALLET, key: new Uint8Array([1, 2]), ingress: 0, egress: 2,
+  id: ID, ia: 1n, buyer: WALLET, key: new Uint8Array([1, 2]), ingress: 0, egress: 2,
   bandwidth: 100, start: 10n, exp: 20n, reclaimableAt: 5_000n, window: 40n, lock: 80n,
 }).toBytes();
 const receivedType = `${PKG}::hummingbird_asset::RedeemRequestReceived`;
@@ -67,7 +67,7 @@ beforeEach(() => {
 describe('decodeEscrowEvent', () => {
   it('decodes a request and ignores other events', () => {
     const event = decodeEscrowEvent(PKG, receivedType, receivedBytes) as RedeemRequestReceived;
-    expect(event).toMatchObject({ kind: 'received', requestObjectId: ID, ingressId: 0, egressId: 2, expTime: 20n, acceptLockMs: 80 });
+    expect(event).toMatchObject({ kind: 'received', requestObjectId: ID, ia: 1n, ingressId: 0, egressId: 2, expTime: 20n, acceptLockMs: 80 });
     expect([...event.publicKey]).toEqual([1, 2]);
     expect(decodeEscrowEvent(PKG, '0x2::coin::Foo', receivedBytes)).toBeUndefined();
     expect(decodeEscrowEvent(PKG, `${PKG}::hummingbird_asset::Other`, receivedBytes)).toBeUndefined();
@@ -122,7 +122,7 @@ describe('resumeRedemption', () => {
     const result = resumeRedemption({
       client: {} as never, listener, signer: {} as never, packageId: CURRENT_PKG, typePackageId: PKG, timeoutMs: 1_000,
       request: {
-        requestObjectId: ID, issuer: WALLET, buyer: WALLET, ia: 1n, ingressId: 0, egressId: 2, bandwidth: 100,
+        requestObjectId: ID, buyer: WALLET, ia: 1n, ingressId: 0, egressId: 2, bandwidth: 100,
         startTime: 10n, expTime: 20n, accepted: false, reclaimableAtMs: Date.now() + reclaimableInMs,
       },
     });

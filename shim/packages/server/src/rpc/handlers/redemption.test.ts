@@ -38,7 +38,7 @@ beforeEach(() => {
   buildMs = 0;
   failing = undefined;
   disconnect = [];
-  state = { config: { sui: { packageId: '0x2' } }, pendingRedemptions: new Map() } as unknown as AppState;
+  state = { config: { sui: { packageId: '0x2' }, as: { asAuthCapId: '0x3' } }, pendingRedemptions: new Map() } as unknown as AppState;
   chain.execute = async (tx, options) => {
     const name = tx.getData().commands.map((c) => c.MoveCall!.function.split('_')[0]).join('+');
     await sleep(buildMs);

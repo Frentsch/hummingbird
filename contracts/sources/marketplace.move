@@ -261,7 +261,7 @@ module hummingbird::marketplace {
         let token = SellerAuthToken { id: object::new(ctx), payment_address: SELLER };
         let mut interface = registry::interface_for_testing(1, 1, ctx);
         let asset = hummingbird_asset::issue(
-            &current, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 10, 100, SELLER, &clock, ctx,
+            &current, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 10, 100, &clock, ctx,
         );
         let listing = create_listing<sui::sui::SUI>(&current, &mut interface, asset, 1, &token, ctx);
         let global = registry::global_for_testing($newer, ctx);

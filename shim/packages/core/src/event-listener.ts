@@ -20,24 +20,25 @@ export class EventListener {
   readonly #graphql: SuiGraphQLClient;
   readonly #grpc: SuiGrpcClient;
   readonly #typePackageId: string;
-  readonly #myAddress: string;
+  readonly #ownIa: () => bigint | undefined;
   readonly #onRedeem: RedeemRequestHandler;
   /** The requests already reported, with the time from which the buyer can take the assets back. */
   readonly #reported = new Map<string, number>();
   #backoff = RECONNECT_INITIAL_MS;
   #stopped = false;
 
+  /** ownIa is asked for each request, because the AS can register while this is running. */
   constructor(
     graphqlClient: SuiGraphQLClient,
     grpcClient: SuiGrpcClient,
     typePackageId: string,
-    myAddress: string,
+    ownIa: () => bigint | undefined,
     onRedeem: RedeemRequestHandler,
   ) {
     this.#graphql = graphqlClient;
     this.#grpc = grpcClient;
     this.#typePackageId = typePackageId;
-    this.#myAddress = myAddress.toLowerCase();
+    this.#ownIa = ownIa;
     this.#onRedeem = onRedeem;
   }
 
@@ -55,7 +56,7 @@ export class EventListener {
   }
 
   #isNew(event: RedeemRequestReceived): boolean {
-    return event.issuer.toLowerCase() === this.#myAddress && !this.#reported.has(event.requestObjectId);
+    return event.ia === this.#ownIa() && !this.#reported.has(event.requestObjectId);
   }
 
   #report(event: RedeemRequestReceived): void {

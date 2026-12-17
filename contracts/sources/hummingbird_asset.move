@@ -40,7 +40,6 @@ module hummingbird::hummingbird_asset {
         time_max_duration: u64,
         bandwidth_min: u32,
         bandwidth_max: u32,
-        issuer: address,
     }
 
     /// Shared escrow holding the assets being redeemed, unchanged, until one of these ends it:
@@ -83,7 +82,7 @@ module hummingbird::hummingbird_asset {
     /// to spend part of the accept window on reading the request object.
     public struct RedeemRequestReceived has copy, drop {
         redeem_request_id: ID,
-        issuer: address,
+        isd_as_id: u64,
         buyer: address,
         public_key: vector<u8>,
         ingress_id: u32,
@@ -151,12 +150,11 @@ module hummingbird::hummingbird_asset {
         time_max_duration: u64,
         bandwidth_min: u32,
         bandwidth_max: u32,
-        issuer: address,
         clock: &Clock,
         ctx: &mut TxContext,
     ): HummingbirdAsset {
         registry::assert_version(global);
-        assert!(cap_isd_as_id(cap) == isd_as_id && cap.cap_exp() >= clock.timestamp_ms() / 1000, EUnauthorized);
+        assert_valid_cap(cap, isd_as_id, clock);
         let duration = exp_time - start_time;
         assert!(exp_time > start_time &&  time_max_duration >= time_min_duration && duration >= time_min_duration, EInvalidTimeInterval);
         assert!(bandwidth_max >= bandwidth_min && bandwidth >= bandwidth_min && bandwidth_min > 0, EInvalidBandwidth);
@@ -179,7 +177,6 @@ module hummingbird::hummingbird_asset {
             time_max_duration,
             bandwidth_min,
             bandwidth_max,
-            issuer,
         }
     }
 
@@ -189,7 +186,7 @@ module hummingbird::hummingbird_asset {
             bandwidth: _, start_time: _, exp_time: _, router_only: _,
             time_granularity: _, 
             time_min_duration: _, 
-            time_max_duration:_, bandwidth_min: _, bandwidth_max: _, issuer: _,
+            time_max_duration:_, bandwidth_min: _, bandwidth_max: _,
         } = a;
         object::delete(id);
     }
@@ -236,7 +233,6 @@ module hummingbird::hummingbird_asset {
             time_max_duration: a.time_max_duration,
             bandwidth_min: a.bandwidth_min,
             bandwidth_max: a.bandwidth_max,
-            issuer: a.issuer,
         };
         a.start_time = split_time;
         right
@@ -277,7 +273,6 @@ module hummingbird::hummingbird_asset {
             time_max_duration: a.time_max_duration,
             bandwidth_min: a.bandwidth_min,
             bandwidth_max: a.bandwidth_max,
-            issuer: a.issuer,
         };
         a.bandwidth = a.bandwidth - split_bw;
         upper
@@ -297,7 +292,7 @@ module hummingbird::hummingbird_asset {
             id: sid, isd_as_id: _, if_ingress_id: _, if_egress_id: _,
             bandwidth: _, start_time: sst, exp_time: set, router_only: sro,
             time_granularity: sgran, time_min_duration: smindur, time_max_duration: smaxdur,
-            bandwidth_min: smin, bandwidth_max: smax, issuer: _,
+            bandwidth_min: smin, bandwidth_max: smax,
         } = second;
         object::delete(sid);
         first.start_time = u64::min(first.start_time, sst);
@@ -313,7 +308,7 @@ module hummingbird::hummingbird_asset {
             id: sid, isd_as_id: _, if_ingress_id: _, if_egress_id: _,
             bandwidth: sbw, start_time: sst, exp_time: set, router_only: sro,
             time_granularity: sgran, time_min_duration: smindur, time_max_duration: smaxdur,
-            bandwidth_min: smin, bandwidth_max: smax, issuer: _,
+            bandwidth_min: smin, bandwidth_max: smax,
         } = second;
         object::delete(sid);
         first.start_time = u64::max(first.start_time, sst);
@@ -341,6 +336,11 @@ module hummingbird::hummingbird_asset {
     //
     // Opening a request checks the package version. Everything that ends one works in any version,
     // so that an upgrade never leaves assets stuck in escrow.
+    //
+    // An AS answers with a valid AsAuthCap for the AS of the assets, from whichever wallet holds it.
+    // If it has several, it must make sure itself that only one of them answers a request: the
+    // arguments of a transaction are public even if it aborts, so a second answer could give the
+    // buyer two keys for one asset.
 
     /// Buyer puts an ingress + egress pair in escrow and asks the AS for a reservation.
     ///
@@ -357,7 +357,6 @@ module hummingbird::hummingbird_asset {
         registry::assert_version(global);
         assert!(
             ingress_asset.isd_as_id == egress_asset.isd_as_id
-                && ingress_asset.issuer == egress_asset.issuer
                 && option::is_some(&ingress_asset.if_ingress_id)
                 && option::is_none(&ingress_asset.if_egress_id)
                 && option::is_some(&egress_asset.if_egress_id)
@@ -390,8 +389,8 @@ module hummingbird::hummingbird_asset {
     /// AS commits to answering the request: the buyer cannot reclaim the assets for the next
     /// ACCEPT_LOCK_MS. Works once per request, so the AS cannot hold the assets back by
     /// accepting again. The AS should create the reservation only after this succeeded.
-    entry fun accept_redemption(req: &mut RedeemRequest, clock: &Clock, ctx: &TxContext) {
-        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+    entry fun accept_redemption(req: &mut RedeemRequest, cap: &AsAuthCap, clock: &Clock) {
+        assert_valid_cap(cap, req.asset.isd_as_id, clock);
         assert!(!req.accepted, EAlreadyAccepted);
         let now = clock.timestamp_ms();
         assert!(now < req.reclaimable_at_ms, EAcceptWindowClosed);
@@ -412,13 +411,15 @@ module hummingbird::hummingbird_asset {
     /// not submit one close to the end of the lock.
     entry fun deliver_reservation(
         req: RedeemRequest,
+        cap: &AsAuthCap,
         encrypted_reservation: vector<u8>,
         res_id: u64,
         bw_rounded: u64,
         bw_dataplane_encoding: u32,
+        clock: &Clock,
         ctx: &mut TxContext,
     ) {
-        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+        assert_valid_cap(cap, req.asset.isd_as_id, clock);
         assert!(req.accepted, ENotAccepted);
         let redeem_request_id = object::id(&req);
         let RedeemRequest { id, asset, egress_asset, public_key, buyer, .. } = req;
@@ -452,8 +453,8 @@ module hummingbird::hummingbird_asset {
     }
 
     /// AS declines the request; the buyer gets the assets back right away.
-    entry fun reject_redemption(req: RedeemRequest, error: String, ctx: &TxContext) {
-        assert!(ctx.sender() == req.asset.issuer, EUnauthorized);
+    entry fun reject_redemption(req: RedeemRequest, cap: &AsAuthCap, error: String, clock: &Clock) {
+        assert_valid_cap(cap, req.asset.isd_as_id, clock);
         event::emit(RedeemRequestRejected { redeem_request_id: object::id(&req), error });
         return_assets(req);
     }
@@ -467,6 +468,10 @@ module hummingbird::hummingbird_asset {
     }
 
     // --- Private helpers ---
+
+    fun assert_valid_cap(cap: &AsAuthCap, isd_as_id: u64, clock: &Clock) {
+        assert!(cap_isd_as_id(cap) == isd_as_id && cap.cap_exp() >= clock.timestamp_ms() / 1000, EUnauthorized);
+    }
 
     fun open_request(
         asset: HummingbirdAsset,
@@ -487,7 +492,7 @@ module hummingbird::hummingbird_asset {
         };
         event::emit(RedeemRequestReceived {
             redeem_request_id: object::id(&req),
-            issuer: req.asset.issuer,
+            isd_as_id: req.asset.isd_as_id,
             buyer: req.buyer,
             public_key,
             ingress_id: *option::borrow(&req.asset.if_ingress_id),
@@ -544,7 +549,6 @@ module hummingbird::hummingbird_asset {
         a.isd_as_id == b.isd_as_id
             && a.if_ingress_id == b.if_ingress_id
             && a.if_egress_id == b.if_egress_id
-            && a.issuer == b.issuer
     }
 
     fun are_overlapping(a: &HummingbirdAsset, b: &HummingbirdAsset): bool {
@@ -565,7 +569,7 @@ module hummingbird::hummingbird_asset {
         HummingbirdAsset {
             id: object::new(ctx), isd_as_id: 1, if_ingress_id: option::some(1), if_egress_id: option::none(),
             bandwidth, start_time, exp_time, router_only, time_granularity, time_min_duration,
-            time_max_duration, bandwidth_min: 10, bandwidth_max: 1000, issuer: @0xA,
+            time_max_duration, bandwidth_min: 10, bandwidth_max: 1000,
         }
     }
 
@@ -643,11 +647,12 @@ module hummingbird::hummingbird_asset {
         let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 60, sc.ctx());
         clock.set_for_testing(ACCEPT_WINDOW_MS - 1);
         let mut req = sc.take_shared<RedeemRequest>();
-        accept_redemption(&mut req, &clock, sc.ctx());
+        accept_redemption(&mut req, &cap, &clock);
         assert!(req.reclaimable_at_ms == ACCEPT_WINDOW_MS - 1 + ACCEPT_LOCK_MS);
-        deliver_reservation(req, b"sealed", 1, 100, 5, sc.ctx());
+        deliver_reservation(req, &cap, b"sealed", 1, 100, 5, &clock, sc.ctx());
         let effects = sc.next_tx(BUYER);
         assert!(effects.num_user_events() == 2);
         assert!(!sc.has_most_recent_for_sender<HummingbirdAsset>());
@@ -658,6 +663,7 @@ module hummingbird::hummingbird_asset {
         assert!(r.public_key == b"key" && r.encrypted_reservation == b"sealed");
         destroy_reservation(r);
         clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
         sc.end();
     }
 
@@ -676,8 +682,10 @@ module hummingbird::hummingbird_asset {
         egress.if_egress_id = option::some(7);
         redeem(&global, ingress, egress, b"key", &clock, sc.ctx());
         sc.next_tx(AS);
-        2u64.do!(|_| reject_redemption(sc.take_shared<RedeemRequest>(), b"too small".to_string(), sc.ctx()));
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
+        2u64.do!(|_| reject_redemption(sc.take_shared<RedeemRequest>(), &cap, b"too small".to_string(), &clock));
         clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
         std::unit_test::destroy(global);
         sc.end();
     }
@@ -716,14 +724,16 @@ module hummingbird::hummingbird_asset {
         asset.if_egress_id = option::some(7);
         redeem_pair(&global, asset, b"key", &clock, sc.ctx());
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
         let mut req = sc.take_shared<RedeemRequest>();
-        accept_redemption(&mut req, &clock, sc.ctx());
-        deliver_reservation(req, b"sealed", 1, 100, 5, sc.ctx());
+        accept_redemption(&mut req, &cap, &clock);
+        deliver_reservation(req, &cap, b"sealed", 1, 100, 5, &clock, sc.ctx());
         sc.next_tx(BUYER);
         let r = sc.take_from_sender<Reservation>();
         assert!(r.ingress_id == 1 && r.egress_id == 7);
         destroy_reservation(r);
         clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
         std::unit_test::destroy(global);
         sc.end();
     }
@@ -745,9 +755,11 @@ module hummingbird::hummingbird_asset {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
-        reject_redemption(sc.take_shared<RedeemRequest>(), b"no capacity".to_string(), sc.ctx());
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
+        reject_redemption(sc.take_shared<RedeemRequest>(), &cap, b"no capacity".to_string(), &clock);
         assert_assets_returned(&mut sc);
         clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
         sc.end();
     }
 
@@ -756,14 +768,16 @@ module hummingbird::hummingbird_asset {
         let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
         let mut req = sc.take_shared<RedeemRequest>();
-        accept_redemption(&mut req, &clock, sc.ctx());
+        accept_redemption(&mut req, &cap, &clock);
         sui::test_scenario::return_shared(req);
         sc.next_tx(BUYER);
         clock.set_for_testing(ACCEPT_LOCK_MS);
         reclaim_assets(sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
         assert_assets_returned(&mut sc);
         clock.destroy_for_testing();
+        std::unit_test::destroy(cap);
         sc.end();
     }
 
@@ -782,9 +796,10 @@ module hummingbird::hummingbird_asset {
         let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 60, sc.ctx());
         clock.set_for_testing(ACCEPT_WINDOW_MS - 1);
         let mut req = sc.take_shared<RedeemRequest>();
-        accept_redemption(&mut req, &clock, sc.ctx());
+        accept_redemption(&mut req, &cap, &clock);
         sui::test_scenario::return_shared(req);
         sc.next_tx(BUYER);
         clock.set_for_testing(ACCEPT_WINDOW_MS);
@@ -807,8 +822,9 @@ module hummingbird::hummingbird_asset {
         let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 60, sc.ctx());
         clock.set_for_testing(ACCEPT_WINDOW_MS);
-        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &cap, &clock);
         abort
     }
 
@@ -817,18 +833,20 @@ module hummingbird::hummingbird_asset {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
         let mut req = sc.take_shared<RedeemRequest>();
-        accept_redemption(&mut req, &clock, sc.ctx());
-        accept_redemption(&mut req, &clock, sc.ctx());
+        accept_redemption(&mut req, &cap, &clock);
+        accept_redemption(&mut req, &cap, &clock);
         abort
     }
 
     #[test, expected_failure(abort_code = EUnauthorized)]
-    fun accept_fails_for_others() {
+    fun accept_fails_with_the_cap_of_another_as() {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
-        sc.next_tx(BUYER);
-        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &clock, sc.ctx());
+        sc.next_tx(AS);
+        let cap = registry::cap_for_testing(2, 1, sc.ctx());
+        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &cap, &clock);
         abort
     }
 
@@ -837,25 +855,62 @@ module hummingbird::hummingbird_asset {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
         sc.next_tx(AS);
-        deliver_reservation(sc.take_shared<RedeemRequest>(), b"sealed", 1, 100, 5, sc.ctx());
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
+        deliver_reservation(sc.take_shared<RedeemRequest>(), &cap, b"sealed", 1, 100, 5, &clock, sc.ctx());
         abort
     }
 
     #[test, expected_failure(abort_code = EUnauthorized)]
-    fun deliver_fails_for_others() {
+    fun deliver_fails_with_the_cap_of_another_as() {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
-        sc.next_tx(BUYER);
-        deliver_reservation(sc.take_shared<RedeemRequest>(), b"sealed", 1, 100, 5, sc.ctx());
+        sc.next_tx(AS);
+        let cap = registry::cap_for_testing(2, 1, sc.ctx());
+        deliver_reservation(sc.take_shared<RedeemRequest>(), &cap, b"sealed", 1, 100, 5, &clock, sc.ctx());
         abort
     }
 
     #[test, expected_failure(abort_code = EUnauthorized)]
-    fun reject_fails_for_others() {
+    fun reject_fails_with_the_cap_of_another_as() {
         let clock = sui::clock::create_for_testing(&mut tx_context::dummy());
         let mut sc = redeem_for_testing(&clock);
+        sc.next_tx(AS);
+        let cap = registry::cap_for_testing(2, 1, sc.ctx());
+        reject_redemption(sc.take_shared<RedeemRequest>(), &cap, b"no".to_string(), &clock);
+        abort
+    }
+
+    /// An AS can have several caps, in any wallet, also one that never issued the asset.
+    #[test]
+    fun each_cap_of_the_as_can_answer() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        // Seconds, the last one in which the cap is valid.
+        clock.set_for_testing(1_999);
+        sc.next_tx(@0xC);
+        let first = registry::cap_for_testing(1, 1, sc.ctx());
+        let mut req = sc.take_shared<RedeemRequest>();
+        accept_redemption(&mut req, &first, &clock);
+        sui::test_scenario::return_shared(req);
+        sc.next_tx(@0xD);
+        let second = registry::cap_for_testing(1, 1, sc.ctx());
+        deliver_reservation(sc.take_shared<RedeemRequest>(), &second, b"sealed", 1, 100, 5, &clock, sc.ctx());
         sc.next_tx(BUYER);
-        reject_redemption(sc.take_shared<RedeemRequest>(), b"no".to_string(), sc.ctx());
+        destroy_reservation(sc.take_from_sender<Reservation>());
+        clock.destroy_for_testing();
+        std::unit_test::destroy(first);
+        std::unit_test::destroy(second);
+        sc.end();
+    }
+
+    #[test, expected_failure(abort_code = EUnauthorized)]
+    fun accept_fails_with_an_expired_cap() {
+        let mut clock = sui::clock::create_for_testing(&mut tx_context::dummy());
+        let mut sc = redeem_for_testing(&clock);
+        clock.set_for_testing(2_000);
+        sc.next_tx(AS);
+        let cap = registry::cap_for_testing(1, 1, sc.ctx());
+        accept_redemption(&mut sc.take_shared<RedeemRequest>(), &cap, &clock);
         abort
     }
 
@@ -914,7 +969,7 @@ module hummingbird::hummingbird_asset {
         let global = registry::global_for_testing(true, ctx);
         let clock = sui::clock::create_for_testing(ctx);
         let cap = registry::cap_for_testing(1, 1, ctx);
-        destroy(issue(&global, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 1, 100, AS, &clock, ctx));
+        destroy(issue(&global, &cap, 1, option::some(1), option::none(), 100, 0, 600, false, 60, 60, 600, 1, 100, &clock, ctx));
         abort
     }
 }

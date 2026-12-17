@@ -16,7 +16,6 @@ export interface HummingbirdAsset {
   timeMaxDuration: number;
   minBandwidth: number;
   maxBandwidth: number;
-  issuer: string;
 }
 
 export function parseHummingbirdAssetFields(fields: Record<string, unknown>): HummingbirdAsset {
@@ -33,7 +32,6 @@ export function parseHummingbirdAssetFields(fields: Record<string, unknown>): Hu
     timeMaxDuration: Number(fields['time_max_duration'] as string),
     minBandwidth: Number(fields['bandwidth_min'] as string),
     maxBandwidth: Number(fields['bandwidth_max'] as string),
-    issuer: fields['issuer'] as string,
   };
 }
 

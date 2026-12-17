@@ -38,7 +38,7 @@ export function redeemableOverlap(ingress: HummingbirdAsset, egress: Hummingbird
   if (ingress.ifEgressId !== null || egress.ifIngressId !== null) {
     throw new ValidationError("An interface-pair asset can't be combined with another asset. Redeem it on its own");
   }
-  if (ingress.isdAsId !== egress.isdAsId || ingress.issuer !== egress.issuer) {
+  if (ingress.isdAsId !== egress.isdAsId) {
     throw new ValidationError('The ingress and egress asset must be from the same AS');
   }
   const startTime = ingress.startTime > egress.startTime ? ingress.startTime : egress.startTime;

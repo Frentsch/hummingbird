@@ -13,6 +13,7 @@ import {
   openDB,
   deriveEncryptionKeypair,
   typePackageId,
+  isdAsIdToU64,
 } from '@sui-shim/core';
 import type { AppState } from './state.js';
 import { createRpcRoutes } from './rpc/handler.js';
@@ -49,7 +50,8 @@ export async function startServer(configPath: string): Promise<void> {
     authServerUrl: config.market.authServerUrl,
   };
 
-  const eventListener = new EventListener(client, grpcClient, typePackageId(config), asSigner.getPublicKey().toSuiAddress(),
+  const eventListener = new EventListener(client, grpcClient, typePackageId(config),
+    () => (config.as.isdAsId && config.as.asAuthCapId ? isdAsIdToU64(config.as.isdAsId) : undefined),
     (event) => handleRedeemRequest(state, event));
   eventListener.start();
 

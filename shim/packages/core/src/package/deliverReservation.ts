@@ -1,10 +1,9 @@
 import { Transaction } from '@mysten/sui/transactions';
 import { buildAcceptRedemption } from './escrow.js';
+import type { AnswerParams } from './escrow.js';
 import { moveTarget } from './manifest.js';
 
-export interface DeliverReservationParams {
-  packageId: string;
-  redeemRequestId: string;
+export interface DeliverReservationParams extends AnswerParams {
   encryptedReservation: Uint8Array;
   resId: bigint,
   bwRounded: bigint,
@@ -22,10 +21,12 @@ function addDelivery(tx: Transaction, params: DeliverReservationParams): void {
     target: moveTarget(params.packageId, 'deliverReservation'),
     arguments: [
       tx.object(params.redeemRequestId),
+      tx.object(params.asAuthCapId),
       tx.pure.vector('u8', Array.from(params.encryptedReservation)),
       tx.pure.u64(params.resId),
       tx.pure.u64(params.bwRounded),
       tx.pure.u32(params.bwDataplaneEncoding),
+      tx.object.clock(),
     ],
   });
 }

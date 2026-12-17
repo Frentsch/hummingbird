@@ -177,7 +177,6 @@ async function publishAsset(state: AppState, tx: Transaction, asset: PublisherAs
         minBandwidth: asset.bandwidthMin,
         maxBandwidth: asset.bandwidthMax,
         price: BigInt(asset.price),
-        issuer: state.asSigner.getPublicKey().toSuiAddress(),
         coinType: state.config.market.coinType,
       }));
     

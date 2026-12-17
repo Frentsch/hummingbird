@@ -16,7 +16,7 @@ const FAKE_PKG = '0x' + 'a'.repeat(64);
 const REGISTRY = '0x' + '9'.repeat(64);
 const half = (fields: Partial<HummingbirdAsset>): HummingbirdAsset => ({
   id: FAKE_OBJ, isdAsId: 1n, ifIngressId: null, ifEgressId: null, bandwidth: 100n, startTime: 0n, expTime: 600n,
-  timeGranularity: 1n, timeMinDuration: 1, timeMaxDuration: 600, minBandwidth: 1, maxBandwidth: 100, issuer: '0xa', ...fields,
+  timeGranularity: 1n, timeMinDuration: 1, timeMaxDuration: 600, minBandwidth: 1, maxBandwidth: 100, ...fields,
 });
 const INGRESS = half({ ifIngressId: 0 });
 const EGRESS = half({ ifEgressId: 5, id: '0x' + '2'.repeat(64) });
@@ -83,7 +83,6 @@ describe('transaction builders', () => {
       minBandwidth: 100,
       maxBandwidth: 1000,
       price: 10n,
-      issuer: '0x0000000000000000000000000000000000000000000000000000000000000001',
       coinType: COIN_TYPE,
     });
     expect(tx).toBeInstanceOf(Transaction);
@@ -135,6 +134,7 @@ describe('transaction builders', () => {
     const tx = buildDeliverReservation({
       packageId: FAKE_PKG,
       redeemRequestId: FAKE_OBJ,
+      asAuthCapId: FAKE_OBJ,
       encryptedReservation: new Uint8Array([4, 5, 6]),
       resId: 1n,
       bwRounded: 100n,
@@ -144,7 +144,7 @@ describe('transaction builders', () => {
   });
 
   it('escrow builders call their Move function on the redeem request', () => {
-    const params = { packageId: FAKE_PKG, redeemRequestId: FAKE_OBJ };
+    const params = { packageId: FAKE_PKG, redeemRequestId: FAKE_OBJ, asAuthCapId: FAKE_OBJ };
     const called = (tx: Transaction) => tx.getData().commands.map(c => c.MoveCall?.function);
     expect(called(buildAcceptRedemption(params))).toEqual(['accept_redemption']);
     const delivery = { ...params, encryptedReservation: new Uint8Array([1]), resId: 1n, bwRounded: 1n, bwDataplaneEncoding: 0 };

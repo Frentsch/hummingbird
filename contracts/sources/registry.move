@@ -1,6 +1,7 @@
 module hummingbird::registry {
     use sui::bag::{Self, Bag};
     use sui::event;
+    use sui::party;
     use sui::derived_object;
     use sui::object_bag::{Self, ObjectBag};
     use sui::clock::{Clock};
@@ -127,6 +128,9 @@ module hummingbird::registry {
 
     /// Register an AS on behalf of `recipient`. Only callable by the holder
     /// of `MarketAdminCap`, which is the off-chain auth server.
+    ///
+    /// The cap is a party object: each transaction that uses an ordinary owned object gives it a new
+    /// version, even if it only reads it, so an AS couldn't answer several redemptions at once.
     entry fun register_as_for(
         _cap: &MarketAdminCap,
         global: &mut GlobalRegistry,
@@ -137,7 +141,7 @@ module hummingbird::registry {
     ) {
         assert_version(global);
         let cap = register_as(global, isd_as_id, exp, ctx);
-        transfer::transfer(cap, recipient);
+        transfer::public_party_transfer(cap, party::single_owner(recipient));
     }
 
     // --- Create new interface ---

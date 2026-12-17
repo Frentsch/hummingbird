@@ -199,7 +199,6 @@ export function makeCallCommand(): Command {
             minBandwidth: opts.minBandwidth,
             maxBandwidth: opts.maxBandwidth ?? opts.bandwidth,
             price: BigInt(opts.price),
-            issuer: ctx.signer.getPublicKey().toSuiAddress(),
             coinType: opts.coinType,
           }),
         );
@@ -324,10 +323,12 @@ export function makeCallCommand(): Command {
     configOpt(
       new Command('accept-redemption')
         .description('Accept a redeem request as the AS, so that the buyer cannot reclaim the assets for now')
-        .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID'),
-    ).action(async (opts: { config: string; redeemRequestId: string }) => {
+        .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID')
+        .option('--as-auth-cap-id <id>', 'AsAuthCap object ID (fallback: as.asAuthCapId in config)'),
+    ).action(async (opts: { config: string; redeemRequestId: string; asAuthCapId?: string }) => {
       const ctx = await makeCtx(opts.config);
-      await runTx(ctx, buildAcceptRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId }));
+      const asAuthCapId = resolve(opts.asAuthCapId, ctx.config.as.asAuthCapId, 'as-auth-cap-id');
+      await runTx(ctx, buildAcceptRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId, asAuthCapId }));
     }),
   );
 
@@ -337,10 +338,12 @@ export function makeCallCommand(): Command {
       new Command('reject-redemption')
         .description('Decline a redeem request as the AS, which returns the assets to the buyer')
         .requiredOption('--redeem-request-id <id>', 'RedeemRequest object ID')
-        .requiredOption('--error <text>', 'Reason shown to the buyer'),
-    ).action(async (opts: { config: string; redeemRequestId: string; error: string }) => {
+        .requiredOption('--error <text>', 'Reason shown to the buyer')
+        .option('--as-auth-cap-id <id>', 'AsAuthCap object ID (fallback: as.asAuthCapId in config)'),
+    ).action(async (opts: { config: string; redeemRequestId: string; error: string; asAuthCapId?: string }) => {
       const ctx = await makeCtx(opts.config);
-      await runTx(ctx, buildRejectRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId, error: opts.error }));
+      const asAuthCapId = resolve(opts.asAuthCapId, ctx.config.as.asAuthCapId, 'as-auth-cap-id');
+      await runTx(ctx, buildRejectRedemption({ packageId: ctx.config.sui.packageId, redeemRequestId: opts.redeemRequestId, asAuthCapId, error: opts.error }));
     }),
   );
 
@@ -365,15 +368,17 @@ export function makeCallCommand(): Command {
         .requiredOption('--encrypted-reservation <hex>', 'Encrypted reservation bytes as hex')
         .requiredOption('--res-id <id>', 'Per AS Reservation Id')
         .requiredOption('--bw-rounded <num>', 'Rounded BW')
-        .requiredOption('--bw-dataplane-encoding <enc>', 'Dataplane representation'),
+        .requiredOption('--bw-dataplane-encoding <enc>', 'Dataplane representation')
+        .option('--as-auth-cap-id <id>', 'AsAuthCap object ID (fallback: as.asAuthCapId in config)'),
     ).action(
-      async (opts: { config: string; redeemRequestId: string; encryptedReservation: string; resId: string; bwRounded: string; bwDataplaneEncoding: string; }) => {
+      async (opts: { config: string; redeemRequestId: string; encryptedReservation: string; resId: string; bwRounded: string; bwDataplaneEncoding: string; asAuthCapId?: string; }) => {
         const ctx = await makeCtx(opts.config);
         await runTx(
           ctx,
           buildDeliverReservation({
             packageId: ctx.config.sui.packageId,
             redeemRequestId: opts.redeemRequestId,
+            asAuthCapId: resolve(opts.asAuthCapId, ctx.config.as.asAuthCapId, 'as-auth-cap-id'),
             encryptedReservation: hexToBytes(opts.encryptedReservation),
             resId: BigInt(opts.resId),
             bwRounded: BigInt(opts.bwRounded),
@@ -523,9 +528,10 @@ export function makeCallCommand(): Command {
     ).action(async (opts: { config: string; }) => {
       const ctx = await makeCtx(opts.config);
 
-      const own = [ctx.signer.toSuiAddress(), ctx.clientSigner.toSuiAddress()];
+      const ownIa = ctx.config.as.isdAsId ? isdAsIdToU64(ctx.config.as.isdAsId) : undefined;
+      const buyer = ctx.clientSigner.toSuiAddress();
       const { requests } = await listOpenRedeemRequests(ctx.client, typePackageId(ctx.config),
-        r => own.includes(r.issuer) || own.includes(r.buyer));
+        r => r.ia === ownIa || r.buyer === buyer);
 
       if (requests.length === 0) {
         console.log("No objects found");

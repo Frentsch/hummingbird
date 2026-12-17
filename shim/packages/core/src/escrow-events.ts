@@ -5,7 +5,8 @@ import type { SuiGraphQLClient } from './sui-client.js';
 export interface RedeemRequestReceived {
   kind: 'received';
   requestObjectId: string;
-  issuer: string;
+  /** The AS that should answer. */
+  ia: bigint;
   buyer: string;
   publicKey: Uint8Array;
   ingressId: number;
@@ -42,7 +43,7 @@ export type EscrowEvent =
 // The layouts mirror the event structs in contracts/sources/hummingbird_asset.move.
 const ReceivedBCS = bcs.struct('RedeemRequestReceived', {
   redeem_request_id: bcs.Address,
-  issuer: bcs.Address,
+  isd_as_id: bcs.u64(),
   buyer: bcs.Address,
   public_key: bcs.byteVector(),
   ingress_id: bcs.u32(),
@@ -79,7 +80,7 @@ const DECODERS: Record<string, (bytes: Uint8Array) => EscrowEvent> = {
     return {
       kind: 'received',
       requestObjectId: e.redeem_request_id,
-      issuer: e.issuer,
+      ia: BigInt(e.isd_as_id),
       buyer: e.buyer,
       publicKey: e.public_key,
       ingressId: e.ingress_id,

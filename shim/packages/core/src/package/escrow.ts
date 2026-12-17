@@ -6,22 +6,27 @@ export interface RedeemRequestParams {
   redeemRequestId: string;
 }
 
+/** The AS answers a request with an AsAuthCap that is valid for the AS of the assets. */
+export interface AnswerParams extends RedeemRequestParams {
+  asAuthCapId: string;
+}
+
 /** AS: lock the escrow so the buyer cannot reclaim the assets while the reservation is created. */
-export function buildAcceptRedemption(params: RedeemRequestParams): Transaction {
+export function buildAcceptRedemption(params: AnswerParams): Transaction {
   const tx = new Transaction();
   tx.moveCall({
     target: moveTarget(params.packageId, 'acceptRedemption'),
-    arguments: [tx.object(params.redeemRequestId), tx.object.clock()],
+    arguments: [tx.object(params.redeemRequestId), tx.object(params.asAuthCapId), tx.object.clock()],
   });
   return tx;
 }
 
 /** AS: decline the request, which returns the assets to the buyer. */
-export function buildRejectRedemption(params: RedeemRequestParams & { error: string }): Transaction {
+export function buildRejectRedemption(params: AnswerParams & { error: string }): Transaction {
   const tx = new Transaction();
   tx.moveCall({
     target: moveTarget(params.packageId, 'rejectRedemption'),
-    arguments: [tx.object(params.redeemRequestId), tx.pure.string(params.error)],
+    arguments: [tx.object(params.redeemRequestId), tx.object(params.asAuthCapId), tx.pure.string(params.error), tx.object.clock()],
   });
   return tx;
 }

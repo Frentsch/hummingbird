@@ -166,13 +166,17 @@ async function reject(state: AppState, pending: PendingRedemption, error: string
 }
 
 function escrowParams(state: AppState, pending: PendingRedemption) {
-  return { packageId: state.config.sui.packageId, redeemRequestId: pending.requestObjectId };
+  return {
+    packageId: state.config.sui.packageId,
+    redeemRequestId: pending.requestObjectId,
+    asAuthCapId: state.config.as.asAuthCapId!, // the event listener reports nothing without it
+  };
 }
 
 // Uses gRPC because the GraphQL indexer may not know the request yet, and waiting for it would
 // use up much of the escrow's time limits. One attempt: a failed delivery must not be repeated.
-// Parallel, because the time limits of all open requests run at once; these transactions use
-// nothing but the shared escrow.
+// Parallel, because the time limits of all open requests run at once. That works because the AsAuthCap
+// is a party object, which any number of transactions can read at the same time.
 function executeAsTx(state: AppState, tx: Transaction, options: ExecuteOptions = {}): Promise<TxResult> {
   return executeTransaction(state.grpcClient, state.asSigner, tx, { ...options, attempts: 1, parallel: true, waitUntilVisible: false });
 }
