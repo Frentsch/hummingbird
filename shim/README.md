@@ -193,6 +193,11 @@ in between, the assets stay in escrow. On the next start, the daemon looks for e
 long as the AS still has time, and then stores the reservation or takes the assets back. Without a daemon, find the
 request with `call redeem-requests` and take the assets back with `call reclaim-assets`.
 
+The two halves of a reservation can cover different times and bandwidths, because a client buys each of them within that
+asset's own limits. The shim then cuts both to what they have in common, in the same transaction as `redeem`, and the
+buyer keeps the rest. A half that was cut can have another object ID afterwards, so search for the owned assets again if
+the AS rejects the redemption.
+
 A `RedeemRequest` is a standalone object that no other object refers to. It is deleted when the escrow ends, so the
 open escrows are all live objects of that type, which is how the shim finds them.
 

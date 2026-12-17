@@ -54,6 +54,18 @@ export const OPERATIONS = {
     fn: 'buy',
     typeArgCount: 1,
   },
+  splitTime: {
+    name: 'splitTime',
+    module: 'hummingbird_asset',
+    fn: 'split_time',
+    typeArgCount: 0,
+  },
+  splitBandwidth: {
+    name: 'splitBandwidth',
+    module: 'hummingbird_asset',
+    fn: 'split_bandwidth',
+    typeArgCount: 0,
+  },
   redeem: {
     name: 'redeem',
     module: 'hummingbird_asset',

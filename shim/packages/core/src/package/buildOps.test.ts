@@ -1,10 +1,12 @@
+import { bcs } from '@mysten/sui/bcs';
 import { describe, it, expect } from 'vitest';
 import { Transaction } from '@mysten/sui/transactions';
 import { buildRegisterSeller } from './registerSeller.js';
 import { buildCreateInterface } from './createInterface.js';
 import { buildCreateListing } from './createListing.js';
 import { buildBuyAndTake } from './buyAndTake.js';
-import { buildRedeem, buildRedeemPair } from './redeem.js';
+import { buildRedeem, buildRedeemPair, redeemableOverlap } from './redeem.js';
+import type { HummingbirdAsset } from '../types/hummingbirdAsset.js';
 import { buildAcceptRedemption, buildReclaimAssets, buildRejectRedemption } from './escrow.js';
 import { buildAcceptAndDeliver, buildDeliverReservation } from './deliverReservation.js';
 import { buildDelistAndDestroy, buildDelistAndTake } from './delistAndTake.js';
@@ -12,6 +14,12 @@ import { buildDelistAndDestroy, buildDelistAndTake } from './delistAndTake.js';
 const FAKE_OBJ = '0x' + '1'.repeat(64);
 const FAKE_PKG = '0x' + 'a'.repeat(64);
 const REGISTRY = '0x' + '9'.repeat(64);
+const half = (fields: Partial<HummingbirdAsset>): HummingbirdAsset => ({
+  id: FAKE_OBJ, isdAsId: 1n, ifIngressId: null, ifEgressId: null, bandwidth: 100n, startTime: 0n, expTime: 600n,
+  timeGranularity: 1n, timeMinDuration: 1, timeMaxDuration: 600, minBandwidth: 1, maxBandwidth: 100, issuer: '0xa', ...fields,
+});
+const INGRESS = half({ ifIngressId: 0 });
+const EGRESS = half({ ifEgressId: 5, id: '0x' + '2'.repeat(64) });
 const COIN_TYPE = '0x2::sui::SUI';
 
 /** The Move functions a transaction calls, and whether their first argument is the GlobalRegistry. */
@@ -33,7 +41,7 @@ describe('transaction builders', () => {
     const publicKey = new Uint8Array([1]);
     expect(calls(buildCreateInterface({ ...p, asRegistryId: FAKE_OBJ, asAuthCapId: FAKE_OBJ, interfaceId: 1 }))).toEqual([['create_interface', true]]);
     expect(calls(buildBuyAndTake({ ...listing, startTime: 1n, expTime: 2n, bandwidth: 1, maxPrice: 1n, buyer: FAKE_OBJ }))).toEqual([['buy', true]]);
-    expect(calls(buildRedeem({ ...p, ingressAssetId: FAKE_OBJ, egressAssetId: FAKE_OBJ, publicKey }))).toEqual([['redeem', true]]);
+    expect(calls(buildRedeem({ ...p, ingress: INGRESS, egress: EGRESS, buyer: FAKE_OBJ, publicKey }))).toEqual([['redeem', true]]);
     expect(calls(buildRedeemPair({ ...p, interfacePairId: FAKE_OBJ, publicKey }))).toEqual([['redeem_pair', true]]);
     expect(calls(buildDelistAndTake({ ...delist, owner: FAKE_OBJ }))).toEqual([['delist', true]]);
     expect(calls(buildDelistAndDestroy(delist))).toEqual([['delist', true], ['destroy', false]]);
@@ -98,15 +106,27 @@ describe('transaction builders', () => {
     expect(tx).toBeInstanceOf(Transaction);
   });
 
-  it('buildRedeem returns a Transaction', () => {
-    const tx = buildRedeem({
-      packageId: FAKE_PKG,
-      globalRegistryId: REGISTRY,
-      ingressAssetId: FAKE_OBJ,
-      egressAssetId: FAKE_OBJ,
-      publicKey: new Uint8Array([1, 2, 3]),
-    });
-    expect(tx).toBeInstanceOf(Transaction);
+  it('buildRedeem cuts both halves to their overlap', () => {
+    const egress = { ...EGRESS, startTime: 60n, expTime: 900n, bandwidth: 250n };
+    expect(redeemableOverlap(INGRESS, egress)).toEqual({ startTime: 60n, expTime: 600n, bandwidth: 100n });
+    const tx = buildRedeem({ packageId: FAKE_PKG, globalRegistryId: REGISTRY, ingress: INGRESS, egress, buyer: FAKE_OBJ, publicKey: new Uint8Array([1]) });
+    const { commands, inputs } = tx.getData();
+    const pure = (i: number) => {
+      const arg = commands[i]!.MoveCall!.arguments[2]!;
+      return arg.$kind === 'Input' ? inputs[arg.Input]!.Pure!.bytes : undefined;
+    };
+    expect(commands.map(c => c.MoveCall?.function ?? c.$kind)).toEqual(
+      ['split_time', 'TransferObjects', 'split_time', 'split_bandwidth', 'TransferObjects', 'redeem']);
+    expect([pure(0), pure(2)]).toEqual([bcs.u64().serialize(60).toBase64(), bcs.u64().serialize(600).toBase64()]);
+    expect(pure(3)).toBe(bcs.u32().serialize(150).toBase64());
+    // The ingress half keeps its object; the egress half is the one that the split at the end returned.
+    expect(commands[5]!.MoveCall!.arguments.slice(1, 3)).toMatchObject([{ $kind: 'Input' }, { $kind: 'Result', Result: 2 }]);
+  });
+
+  it('refuses halves that have no reservation in common', () => {
+    expect(() => redeemableOverlap(INGRESS, { ...EGRESS, startTime: 600n, expTime: 900n })).toThrow(/overlap/);
+    expect(() => redeemableOverlap(INGRESS, { ...EGRESS, isdAsId: 2n })).toThrow(/same AS/);
+    expect(() => redeemableOverlap(EGRESS, INGRESS)).toThrow(/ingress interface/);
   });
 
   it('buildDeliverReservation returns a Transaction', () => {

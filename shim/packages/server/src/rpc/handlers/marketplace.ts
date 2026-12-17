@@ -35,6 +35,7 @@ import {
   getAllListingsOf,
   listAllOwnedObjects,
   redeemFromAs,
+  redeemableOverlap,
   insertReservation,
   queryReservations,
   buildCreateInterface,
@@ -459,29 +460,23 @@ export function createMarketplaceServiceImpl(state: AppState): Partial<ServiceIm
           const ingressId = bytesToSuiHex(ingressAssetId);
           const egressId = bytesToSuiHex(egressAssetId);
           
-          const ingressObj = await state.client.getObject({ objectId: ingressId, include: { json: true } });
-          const ingressAsset = getHummingbirdAsset(ingressObj);
-          reservation.ia          = ingressAsset.isdAsId;
-          const ingressIfId = ingressAsset.ifIngressId;
-          reservation.startsAt    = ingressAsset.startTime;
-          reservation.stopsAt     = ingressAsset.expTime;
+          const [ingress, egress] = (await Promise.all([ingressId, egressId].map(objectId =>
+            state.client.getObject({ objectId, include: { json: true } })))).map(getHummingbirdAsset) as [HummingbirdAsset, HummingbirdAsset];
 
-          const egressObj = await state.client.getObject({ objectId: egressId, include: { json: true } });
-          const egressAsset = getHummingbirdAsset(egressObj);
-          const egressIfId  = egressAsset.ifEgressId;
-          
-          // Interface ID 0 is valid (reservations starting or ending in this AS), so test for null.
-          if(ingressIfId === null || egressIfId === null) throw new ConnectError("Asset Mismatch. Ingress asset must have ingress id set. Egress asset must have egress id set", Code.FailedPrecondition);
-          // The contract requires both halves to describe the same reservation.
-          if (ingressAsset.isdAsId !== egressAsset.isdAsId || ingressAsset.issuer !== egressAsset.issuer
-              || ingressAsset.startTime !== egressAsset.startTime || ingressAsset.expTime !== egressAsset.expTime
-              || ingressAsset.bandwidth !== egressAsset.bandwidth) {
-            throw new ConnectError("Asset Mismatch. Ingress and egress asset must have the same AS, interval and bandwidth", Code.FailedPrecondition);
-          }
-          
-          tx = buildRedeem({ packageId: state.config.sui.packageId, globalRegistryId: state.config.sui.globalRegistryId, ingressAssetId: ingressId, egressAssetId: egressId, publicKey });
-          reservation.ingressId = ingressIfId;
-          reservation.egressId = egressIfId;
+          const overlap = redeemableOverlap(ingress, egress);
+          tx = buildRedeem({
+            packageId: state.config.sui.packageId,
+            globalRegistryId: state.config.sui.globalRegistryId,
+            ingress,
+            egress,
+            buyer: state.clientSigner.toSuiAddress(),
+            publicKey,
+          });
+          reservation.ia = ingress.isdAsId;
+          reservation.startsAt = overlap.startTime;
+          reservation.stopsAt = overlap.expTime;
+          reservation.ingressId = ingress.ifIngressId;
+          reservation.egressId = egress.ifEgressId;
       }
         
           const delivery = await redeemFromAs({

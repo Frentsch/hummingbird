@@ -10,6 +10,7 @@ import {
   buildRejectRedemption,
   buildReclaimAssets,
   redeemFromAs,
+  redeemableOverlap,
   listOpenRedeemRequests,
   buildDelistAndTake,
   DEFAULT_COIN_TYPE,
@@ -271,9 +272,7 @@ export function makeCallCommand(): Command {
 
         const ingressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.ingressAssetId, include: { json: true } }));
         const egressAsset = getHummingbirdAsset(await ctx.client.getObject({ objectId: opts.egressAssetId, include: { json: true } }));
-        if (ingressAsset.ifIngressId == null || egressAsset.ifEgressId == null) {
-          throw new Error('The ingress asset must have an ingress id and the egress asset an egress id');
-        }
+        const overlap = redeemableOverlap(ingressAsset, egressAsset);
 
         const grpcClient = createSuiGrpcClient(ctx.config.sui.network, ctx.config.sui.grpcUrl);
         console.log('Redeeming and waiting for the AS to deliver the reservation…');
@@ -286,8 +285,9 @@ export function makeCallCommand(): Command {
           tx: buildRedeem({
             packageId: ctx.config.sui.packageId,
             globalRegistryId: ctx.config.sui.globalRegistryId,
-            ingressAssetId: opts.ingressAssetId,
-            egressAssetId: opts.egressAssetId,
+            ingress: ingressAsset,
+            egress: egressAsset,
+            buyer: ctx.clientSigner.toSuiAddress(),
             publicKey: authKeypair.publicKey,
           }),
           timeoutMs: ctx.config.client.timeoutSecs * 1000,
@@ -300,12 +300,12 @@ export function makeCallCommand(): Command {
           requestId: delivery.requestObjectId,
           resId:     delivery.resId,
           ia:        ingressAsset.isdAsId,
-          ingressId: ingressAsset.ifIngressId,
-          egressId:  egressAsset.ifEgressId,
+          ingressId: ingressAsset.ifIngressId!,
+          egressId:  egressAsset.ifEgressId!,
           bw:        delivery.bwRounded,
           bwEncoding: delivery.bwDataplaneEncoding,
-          startsAt:  ingressAsset.startTime,
-          stopsAt:   ingressAsset.expTime,
+          startsAt:  overlap.startTime,
+          stopsAt:   overlap.expTime,
           ak,
         });
         db.close();

@@ -13,8 +13,8 @@ export type { CreateListingParams } from './createListing.js';
 export { buildBuyAndTake, addBuyAndTake, addReturnChange } from './buyAndTake.js';
 export type { BuyAndTakeParams } from './buyAndTake.js';
 
-export { buildRedeem } from './redeem.js';
-export type { RedeemParams } from './redeem.js';
+export { buildRedeem, redeemableOverlap } from './redeem.js';
+export type { Overlap, RedeemParams } from './redeem.js';
 export { buildRedeemPair } from './redeem.js';
 export type { RedeemPairParams } from './redeem.js';
 
